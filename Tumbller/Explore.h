@@ -48,6 +48,7 @@ const unsigned long EXPLORE_PUSH_TIME = 200;
 // The same while turning on the spot. A wheel that catches the obstacle then
 // throws the car backwards, so back up before that happens.
 const float EXPLORE_PIVOT_PUSH_ANGLE = 2.5;
+const float EXPLORE_BACK_PUSH_ANGLE = -5;      // backing up against something: there is no sensor behind
 const unsigned long EXPLORE_SETTLE_TIME = 700; // the car also leans forward when it stops backing up
 // Hitting something: the wheels lose this much speed within 4 measurements (0.2 s).
 const float EXPLORE_IMPACT = 15;
@@ -240,10 +241,10 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
   bool impact = false;
   if (new_distance)
   {
-    float speed = wheelSpeed();
+    float speed = max(wheelSpeed(), 0); // still rolling backwards after backing up is not an impact
     impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT && auto_speed >= EXPLORE_MIN_SPEED;
     memmove(explore_speeds + 1, explore_speeds, sizeof(explore_speeds) - sizeof(explore_speeds[0]));
-    explore_speeds[0] = max(speed, 0);
+    explore_speeds[0] = speed;
   }
   bool moving = wheelSpeed() > EXPLORE_MOVING;
   if (moving)
@@ -370,7 +371,16 @@ void exploreMode()
   case EXPLORE_BACK:
     auto_speed = EXPLORE_BACK_SPEED;
     auto_turn = 0;
-    if (carDistance() < explore_state_distance - EXPLORE_BACK_DISTANCE || elapsed > EXPLORE_BACK_TIME)
+    if (carAngle() > EXPLORE_BACK_PUSH_ANGLE || abs(wheelSpeed()) > EXPLORE_MOVING)
+    {
+      explore_free_time = millis();
+    }
+    if (millis() - explore_free_time > EXPLORE_PUSH_TIME)
+    {
+      releasePush();
+      explorePivot();
+    }
+    else if (carDistance() < explore_state_distance - EXPLORE_BACK_DISTANCE || elapsed > EXPLORE_BACK_TIME)
     {
       explorePivot();
     }
