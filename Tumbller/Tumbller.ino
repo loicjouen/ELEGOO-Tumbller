@@ -29,8 +29,8 @@ void functionMode()
     break;
   case BLUETOOTH:
     break;
-  case BACK_AWAY:
-    backAwayMode();
+  case KEEP_DISTANCE:
+    keepDistanceMode();
     break;
   default:
     break;
@@ -42,10 +42,6 @@ void setMotionState()
   int car_speed, turn_speed;
   switch (function_mode)
   {
-  case BACK_AWAY:
-    car_speed = 20;
-    turn_speed = 50;
-    break;
   case BLUETOOTH:
   case IRREMOTE:
     car_speed = 80;
@@ -66,6 +62,13 @@ void setMotionState()
     previous_mode = function_mode;
     setting_car_speed = 0;
     setting_turn_speed = 0;
+  }
+
+  if (function_mode == KEEP_DISTANCE && motion_mode != STOP && motion_mode != START)
+  {
+    setting_car_speed = hold_speed;
+    setting_turn_speed = hold_turn;
+    return;
   }
 
   switch (motion_mode)
@@ -220,9 +223,8 @@ void keyEventHandle()
       rgb.show();
       break;
     case '0':
-      function_mode = BACK_AWAY;
-      follow_flag = 0;
-      follow_prev_time = millis();
+      function_mode = KEEP_DISTANCE;
+      keepDistanceStart();
       break;
     case '*':
       break;

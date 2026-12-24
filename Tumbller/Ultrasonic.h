@@ -10,12 +10,11 @@ unsigned char right_index = 0;
 volatile char measure_flag = 0;
 volatile unsigned long echo_duration = 0;
 double distance_value = 0;
+bool distance_updated = false; // a new echo has arrived
 unsigned long measure_prev_time = 0;
 unsigned long get_distance_prev_time = 0;
 char obstacle_avoidance_flag = 0;
 unsigned long obstacle_avoidance_prev_time = 0;
-int follow_flag = 0;
-unsigned long follow_prev_time = 0;
 long int turn_count = 0;
 
 unsigned long ir_send_time = 0;
@@ -273,77 +272,112 @@ void obstacleAvoidanceMode()
   }
 }
 
-// Turn towards a hand, then back away from it.
-void backAwayMode()
-{
-  const unsigned int distance_min = 5;
-  const unsigned int distance_max = 35;
+// Keep-distance mode: stay about 20 cm from a hand and turn towards it.
+const float HOLD_DISTANCE = 20;             // cm
+const float HOLD_DEADBAND = 2;              // cm, stand still within this error
+const float HOLD_RANGE = 50;                // cm, anything further away is not the hand
+const float HOLD_GAIN = 1.5;                // speed per cm of error
+const int HOLD_MAX_SPEED = 25;
+const int HOLD_MAX_STEP = 4;                // speed change per measurement, for smooth starts
+const int HOLD_TURN_SPEED = 40;
+const unsigned long HOLD_LOST_TIME = 300;   // ms without seeing the hand before stopping
+int hold_speed = 0;
+int hold_turn = 0;
+float hold_samples[3];
+unsigned char hold_sample_count = 0;
+unsigned long hold_seen_time = 0;
 
-  switch (follow_flag)
+void keepDistanceStart()
+{
+  hold_speed = 0;
+  hold_turn = 0;
+  hold_sample_count = 0;
+}
+
+// Speed for a given distance: 0 near HOLD_DISTANCE, then proportional to the error.
+int keepDistanceSpeed(float distance)
+{
+  float error = distance - HOLD_DISTANCE;
+  if (abs(error) <= HOLD_DEADBAND)
   {
-  case 0:
-    if (millis() - follow_prev_time < 500)
+    return 0;
+  }
+  error += error > 0 ? -HOLD_DEADBAND : HOLD_DEADBAND;
+  float speed = error * HOLD_GAIN;
+  return constrain(speed, -HOLD_MAX_SPEED, HOLD_MAX_SPEED);
+}
+
+void keepDistanceMode()
+{
+  if (motion_mode == STOP || motion_mode == START)
+  {
+    keepDistanceStart();
+    return;
+  }
+
+  if (distance_updated)
+  {
+    distance_updated = false;
+    if (distance_value > 0 && distance_value < HOLD_RANGE)
     {
-      motion_mode = STANDBY;
-      rgb.brightGreenColor();
-    }
-    else if (millis() - follow_prev_time >= 500)
-    {
-      if (left_is_obstacle || right_is_obstacle)
+      hold_seen_time = millis();
+      hold_samples[0] = hold_samples[1];
+      hold_samples[1] = hold_samples[2];
+      hold_samples[2] = distance_value;
+      if (hold_sample_count < 3)
       {
-        follow_flag = 1;
+        hold_sample_count++;
       }
-      else
+      if (hold_sample_count == 3)
       {
-        if (distance_value > distance_min && distance_value < distance_max)
-        {
-          follow_flag = 2;
-        }
-        else
-        {
-          follow_prev_time = millis();
-        }
+        // The median ignores a single wrong echo.
+        float a = hold_samples[0], b = hold_samples[1], c = hold_samples[2];
+        float median = max(min(a, b), min(max(a, b), c));
+        int step = keepDistanceSpeed(median) - hold_speed;
+        hold_speed += constrain(step, -HOLD_MAX_STEP, HOLD_MAX_STEP);
       }
     }
-    break;
-  case 1:
-    if (left_is_obstacle && !right_is_obstacle)
-    {
-      rgb.flashGreenColorLeft();
-      motion_mode = TURNLEFT;
-    }
-    else if (!left_is_obstacle && right_is_obstacle)
-    {
-      rgb.flashGreenColorRight();
-      motion_mode = TURNRIGHT;
-    }
-    else if (left_is_obstacle && right_is_obstacle)
-    {
-      rgb.flashGreenColorFront();
-      motion_mode = BACKWARD;
-    }
-    else
-    {
-      follow_flag = 0;
-      motion_mode = STANDBY;
-      rgb.brightGreenColor();
-    }
-    break;
-  case 2:
-    if (distance_value > distance_min && distance_value < distance_max)
-    {
-      rgb.flashGreenColorFront();
-      motion_mode = BACKWARD;
-    }
-    else
-    {
-      follow_flag = 0;
-      motion_mode = STANDBY;
-      rgb.brightGreenColor();
-    }
-    break;
-  default:
-    break;
+  }
+  if (millis() - hold_seen_time > HOLD_LOST_TIME) // also covers a sensor that stops answering
+  {
+    hold_speed = 0;
+    hold_sample_count = 0;
+  }
+
+  // The infrared sensors tell on which side the hand is.
+  if (left_is_obstacle != right_is_obstacle)
+  {
+    hold_turn = left_is_obstacle ? HOLD_TURN_SPEED : -HOLD_TURN_SPEED;
+  }
+  else
+  {
+    hold_turn = 0;
+  }
+
+  if (hold_turn > 0)
+  {
+    motion_mode = TURNLEFT;
+    rgb.flashGreenColorLeft();
+  }
+  else if (hold_turn < 0)
+  {
+    motion_mode = TURNRIGHT;
+    rgb.flashGreenColorRight();
+  }
+  else if (hold_speed > 0)
+  {
+    motion_mode = FORWARD;
+    rgb.flashGreenColorFront();
+  }
+  else if (hold_speed < 0)
+  {
+    motion_mode = BACKWARD;
+    rgb.flashGreenColorback();
+  }
+  else
+  {
+    motion_mode = STANDBY;
+    rgb.brightGreenColor();
   }
 }
 
@@ -367,6 +401,7 @@ void getDistance()
   if (measure_flag == 2) // echo complete: the interrupt no longer touches echo_duration
   {
     distance_value = echo_duration * 0.017; //340.29 m/s / 2 -> (340.29*100 cm) /(1000*1000 us) / 2 = 0.0170145
+    distance_updated = true;
     measure_flag = 3;
   }
   if (millis() - get_distance_prev_time > 50)

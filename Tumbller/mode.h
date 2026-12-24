@@ -4,7 +4,7 @@ enum FUNCTION_MODE
   IRREMOTE,
   OBSTACLE,
   BLUETOOTH,
-  BACK_AWAY,
+  KEEP_DISTANCE,
 } function_mode = IDLE;
 
 // Written by both loop() and the 5 ms control interrupt.
