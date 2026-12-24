@@ -1,19 +1,12 @@
-/*
- * @Description: In User Settings Edit
- * @Author: your name
- * @Date: 2019-10-08 09:35:07
- * @LastEditTime: 2019-10-11 16:25:04
- * @LastEditors: Please set LastEditors
- */
 #include "MsTimer2.h"
 #include "KalmanFilter.h"
 #include "I2Cdev.h"
 #include "EnableInterrupt.h"
-//#include "MPU6050_6Axis_MotionApps20.h"
 
 #include "MPU6050.h"
 #include "Wire.h"
 #include <util/atomic.h>
+#include <avr/wdt.h>
 MPU6050 mpu;
 KalmanFilter kalmanfilter;
 
@@ -30,7 +23,7 @@ double angular_velocity_zero = 0; //x axle angular velocity calibration
 volatile unsigned long encoder_count_right_a = 0;
 volatile unsigned long encoder_count_left_a = 0;
 int16_t ax, ay, az, gx, gy, gz;
-float dt = 0.005, Q_angle = 0.001, Q_gyro = 0.005, R_angle = 0.5, C_0 = 1, K1 = 0.05;
+float dt = 0.005, Q_angle = 0.001, Q_gyro = 0.005, R_angle = 0.5, C_0 = 1;
 
 int encoder_left_pulse_num_speed = 0;
 int encoder_right_pulse_num_speed = 0;
@@ -61,10 +54,18 @@ float carAngle()
   }
   return angle;
 }
-// char balance_angle_min = -27;
-// char balance_angle_max = 27;
 char balance_angle_min = -22;
 char balance_angle_max = 22;
+
+// The control interrupt runs every 5 ms, so 200 ticks are 1 s.
+const float RESTART_ANGLE = 15;            // the car must be held closer to vertical than this...
+const unsigned char RESTART_TICKS = 60;    // ...for this long before the motors restart
+const unsigned char RUNAWAY_TICKS = 200;   // both motors at full power for this long: lifted or stuck
+const unsigned int RUNAWAY_HOLD_TICKS = 600; // pause after a runaway
+volatile unsigned char upright_ticks = 0;
+unsigned char saturated_ticks = 0;
+volatile unsigned int hold_ticks = 0;
+volatile bool manual_drive = false; // loop() is driving the motors itself (key '4')
 
 void carStop()
 {
@@ -73,14 +74,6 @@ void carStop()
   digitalWrite(STBY_PIN, battery_lockout ? LOW : HIGH);
   analogWrite(PWMA_LEFT, 0);
   analogWrite(PWMB_RIGHT, 0);
-}
-
-void carForward(unsigned char speed)
-{
-  digitalWrite(AIN1, 0);
-  digitalWrite(BIN1, 0);
-  analogWrite(PWMA_LEFT, speed);
-  analogWrite(PWMB_RIGHT, speed);
 }
 
 void carBack(unsigned char speed)
@@ -108,7 +101,7 @@ bool readMotion6()
   return true;
 }
 
-// Average the gyro at power-up. If the car is being moved (or the sensor fails),
+// Average the gyro at power-up and start the filter from the real angle. If the car is being moved (or the sensor fails),
 // the factory default offsets are kept.
 void calibrateGyro()
 {
@@ -130,6 +123,8 @@ void calibrateGyro()
     max_z = max(max_z, gz);
     delay(2);
   }
+  kalmanfilter.angle = atan2(ay, az) * 57.3; // otherwise it starts at 0, even lying down
+  kalmanfilter_angle = kalmanfilter.angle;
   if ((long)max_x - min_x > max_spread || (long)max_z - min_z > max_spread)
   {
     return;
@@ -138,8 +133,61 @@ void calibrateGyro()
   kalmanfilter.gyro_z_offset = (float)sum_z / samples;
 }
 
+// Forget everything the speed and turn loops accumulated, so that the car
+// restarts cleanly after being stopped, moved or rolled by hand.
+void resetControl()
+{
+  car_speed_integeral = 0;
+  setting_car_speed = 0;
+  setting_turn_speed = 0;
+  speed_control_output = 0;
+  rotation_control_output = 0;
+  speed_filter = 0;
+  speed_filter_old = 0;
+  speed_control_period_count = 0;
+  encoder_left_pulse_num_speed = 0;
+  encoder_right_pulse_num_speed = 0;
+  pwm_left = 0;
+  pwm_right = 0;
+  saturated_ticks = 0;
+}
+
+// Called from the control interrupt only.
+void safetyStop()
+{
+  safety_stop = true;
+  motion_mode = STOP;
+  upright_ticks = 0;
+  resetControl();
+  carStop();
+}
+
+// Leave STOP once the car has been held upright long enough. Returns true if it restarted.
+bool resumeBalance()
+{
+  bool ready;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+  {
+    ready = !battery_lockout && hold_ticks == 0 && upright_ticks >= RESTART_TICKS;
+    if (ready)
+    {
+      safety_stop = false;
+      upright_ticks = 0;
+      motion_mode = STANDBY;
+    }
+  }
+  return ready;
+}
+
+void driveMotor(unsigned char direction_pin, unsigned char pwm_pin, double pwm)
+{
+  digitalWrite(direction_pin, pwm < 0 ? HIGH : LOW);
+  analogWrite(pwm_pin, abs((int)pwm));
+}
+
 void balanceCar()
 {
+  wdt_reset(); // if this interrupt ever stops, the board resets and the motors are released
   // Interrupts are still disabled here: take the encoder counts before
   // re-enabling them, otherwise pulses can be lost.
   encoder_left_pulse_num_speed += pwm_left < 0 ? -encoder_count_left_a : encoder_count_left_a;
@@ -156,21 +204,20 @@ void balanceCar()
     }
     if (mpu_failures >= MPU_MAX_FAILURES)
     {
-      motion_mode = STOP;
-      car_speed_integeral = 0;
-      setting_car_speed = 0;
-      pwm_left = 0;
-      pwm_right = 0;
-      carStop();
+      safetyStop();
     }
     return;
   }
   mpu_failures = 0;
-  if (battery_lockout)
+  if (hold_ticks > 0)
+  {
+    hold_ticks--;
+  }
+  if (battery_lockout || safety_stop)
   {
     motion_mode = STOP;
   }
-  kalmanfilter.Angle(ax, ay, az, gx, gy, gz, dt, Q_angle, Q_gyro, R_angle, C_0, K1);
+  kalmanfilter.Angle(ay, az, gx, gz, dt, Q_angle, Q_gyro, R_angle, C_0);
   kalmanfilter_angle = kalmanfilter.angle;
   double balance_control_output = kp_balance * (kalmanfilter_angle - angle_zero) + kd_balance * (kalmanfilter.Gyro_x - angular_velocity_zero);
 
@@ -195,49 +242,49 @@ void balanceCar()
 
   pwm_left = constrain(pwm_left, -255, 255);
   pwm_right = constrain(pwm_right, -255, 255);
-  if (motion_mode != START && motion_mode != STOP && (kalmanfilter_angle < balance_angle_min || balance_angle_max < kalmanfilter_angle))
+  bool fallen = kalmanfilter_angle < balance_angle_min || balance_angle_max < kalmanfilter_angle;
+  if (motion_mode != START && motion_mode != STOP)
   {
-    motion_mode = STOP;
-    carStop();
+    if (abs(pwm_left) >= 255 && abs(pwm_right) >= 255)
+    {
+      saturated_ticks++;
+    }
+    else
+    {
+      saturated_ticks = 0;
+    }
+    if (saturated_ticks >= RUNAWAY_TICKS)
+    {
+      hold_ticks = RUNAWAY_HOLD_TICKS;
+      safetyStop();
+    }
+    else if (fallen)
+    {
+      safetyStop();
+    }
   }
 
-  if (motion_mode == STOP && key_flag != '4')
+  if (motion_mode == STOP)
   {
-    car_speed_integeral = 0;
-    setting_car_speed = 0;
-    pwm_left = 0;
-    pwm_right = 0;
-    carStop();
-  }
-  else if (motion_mode == STOP)
-  {
-    car_speed_integeral = 0;
-    setting_car_speed = 0;
-    pwm_left = 0;
-    pwm_right = 0;
+    resetControl();
+    if (abs(kalmanfilter_angle) > RESTART_ANGLE)
+    {
+      upright_ticks = 0;
+    }
+    else if (upright_ticks < RESTART_TICKS)
+    {
+      upright_ticks++;
+    }
+    if (!manual_drive)
+    {
+      carStop();
+    }
   }
   else
   {
-    if (pwm_left < 0)
-    {
-      digitalWrite(AIN1, 1);
-      analogWrite(PWMA_LEFT, -pwm_left);
-    }
-    else
-    {
-      digitalWrite(AIN1, 0);
-      analogWrite(PWMA_LEFT, pwm_left);
-    }
-    if (pwm_right < 0)
-    {
-      digitalWrite(BIN1, 1);
-      analogWrite(PWMB_RIGHT, -pwm_right);
-    }
-    else
-    {
-      digitalWrite(BIN1, 0);
-      analogWrite(PWMB_RIGHT, pwm_right);
-    }
+    upright_ticks = 0;
+    driveMotor(AIN1, PWMA_LEFT, pwm_left);
+    driveMotor(BIN1, PWMB_RIGHT, pwm_right);
   }
 }
 
@@ -261,11 +308,14 @@ void carInitialize()
   carStop();
   Wire.begin();
   Wire.setWireTimeout(3000, true); // a stuck I2C bus must not freeze the control loop
+  Wire.setClock(400000);           // shorter sensor reads leave more time to loop()
   mpu.initialize();
+  mpu.setDLPFMode(MPU6050_DLPF_BW_98); // the sensor is read at 200 Hz: filter out faster vibrations
   delay(100); // let the gyro settle after wake-up
   calibrateGyro();
   enableInterrupt(ENCODER_LEFT_A_PIN | PINCHANGEINTERRUPT, encoderCountLeftA, CHANGE);
   enableInterrupt(ENCODER_RIGHT_A_PIN, encoderCountRightA, CHANGE);
   MsTimer2::set(5, balanceCar);
   MsTimer2::start();
+  wdt_enable(WDTO_250MS);
 }

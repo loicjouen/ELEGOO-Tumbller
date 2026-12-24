@@ -1,10 +1,3 @@
-/*
- * @Description: In User Settings Edit
- * @Author: your name
- * @Date: 2019-10-08 09:35:07
- * @LastEditTime: 2019-10-10 15:57:17
- * @LastEditors: Please set LastEditors
- */
 #include "Adafruit_NeoPixel.h"
 
 void voltageMeasure(); // voltage.h
@@ -49,15 +42,36 @@ public:
       {
         return true;
       }
-      if (motion_mode == STOP && !battery_lockout && balance_angle_min <= carAngle() && carAngle() <= balance_angle_max)
+      if (motion_mode == STOP && resumeBalance())
       {
-        motion_mode = STANDBY;
         lightOff();
         function_mode = IDLE;
         return true;
       }
     }
     return false;
+  }
+
+  // Play one of the six light effects. Returns true if it was interrupted.
+  bool playEffect(char effect)
+  {
+    switch (effect)
+    {
+    case 1:
+      return theaterChaseRainbow(50);
+    case 2:
+      return rainbowCycle(20);
+    case 3:
+      return theaterChase(127, 127, 127, 50);
+    case 4:
+      return rainbow(20);
+    case 5:
+      return whiteOverRainbow(20, 30, 4);
+    case 6:
+      return rainbowFade2White(3, 50, 50);
+    default:
+      return false;
+    }
   }
 
   uint32_t Wheel(byte WheelPos)

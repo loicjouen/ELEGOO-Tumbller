@@ -1,9 +1,5 @@
 #include "KalmanFilter.h"
 
-void KalmanFilter::Yiorderfilter(float angle_m, float gyro_m,float dt,float K1) {
-  angle6 = K1 * angle_m + (1 - K1) * (angle6 + gyro_m * dt);
-}
-
 void KalmanFilter::Kalman_Filter(double angle_m, double gyro_m,float dt,float Q_angle,float Q_gyro,float R_angle,float C_0) {
   angle += (gyro_m - q_bias) * dt;
   angle_err = angle_m - angle;
@@ -28,10 +24,9 @@ void KalmanFilter::Kalman_Filter(double angle_m, double gyro_m,float dt,float Q_
   P[1][1] -= K_1 * t_1;
   angle += K_0 * angle_err;
   q_bias += K_1 * angle_err;
-  angle_dot = gyro_m - q_bias;
 }
 
-void KalmanFilter::Angle(int16_t ax, int16_t ay, int16_t az, int16_t gx, int16_t gy, int16_t gz, float dt, float Q_angle, float Q_gyro, float R_angle, float C_0, float K1) {
+void KalmanFilter::Angle(int16_t ay, int16_t az, int16_t gx, int16_t gz, float dt, float Q_angle, float Q_gyro, float R_angle, float C_0) {
   float Angle = atan2(ay , az) * 57.3;
   Gyro_x = (gx - gyro_x_offset) / 131;
   Kalman_Filter(Angle, Gyro_x, dt, Q_angle, Q_gyro, R_angle, C_0);

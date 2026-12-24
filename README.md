@@ -18,6 +18,15 @@ Le dossier `Tumbller/` contient le programme ELEGOO du 2024-03-01, avec les corr
 - **LED** : les effets blancs s'affichent (ces LED n'ont pas de canal blanc), et rouge et vert ne sont plus inversés dans le fondu arc-en-ciel.
 - **RAM** : environ 500 octets libérés.
 
+### Équilibre et sécurité (pas encore testé sur le robot)
+
+- **Angle de départ** : il est mesuré à l'allumage au lieu de partir de 0°.
+- **Vibrations** : le filtre interne du MPU6050 est activé (98 Hz) et le bus I2C passe à 400 kHz.
+- **Redémarrage** : après une chute, le robot doit être tenu à moins de 15° de la verticale pendant 0,3 s. Il repart sans garder les anciennes valeurs de vitesse.
+- **Arrêt de sécurité** : les modes suivi et obstacle ne peuvent plus l'annuler.
+- **Robot soulevé ou bloqué** : les moteurs se coupent après 1 s à pleine puissance, avec 3 s de pause.
+- **Chien de garde** : la carte redémarre si la boucle d'équilibre s'arrête plus de 250 ms.
+
 Les réglages PID sont inchangés.
 
 ## Installation

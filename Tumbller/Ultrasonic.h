@@ -1,11 +1,3 @@
-/*
- * @Description: In User Settings Edit
- * @Author: your name
- * @Date: 2019-10-08 09:35:07
- * @LastEditTime: 2019-10-10 14:24:57
- * @LastEditors: Please set LastEditors
- */
-
 #include "EnableInterrupt.h"
 
 bool left_flag[10] = {false};
@@ -30,13 +22,11 @@ unsigned long ir_send_time = 0;
 unsigned char left_receive_flag = 0;
 volatile unsigned int left_count = 0;
 unsigned long left_count_time = 0;
-bool left_test_flag = false;
 bool left_is_obstacle = false;
 
 unsigned char right_receive_flag = 0;
 volatile unsigned int right_count = 0;
 unsigned long right_count_time = 0;
-bool right_test_flag = false;
 bool right_is_obstacle = false;
 
 void rightFilter(bool value)
@@ -143,10 +133,8 @@ void checkObstacle()
 
   if (millis() - left_count_time > 50)
   {
-    // Serial.print(left_count);
     if (takeCount(left_count) >= 3)
     {
-      // Serial.print("\tLeft");
       left_is_obstacle = true;
       leftFilter(true);
     }
@@ -156,10 +144,8 @@ void checkObstacle()
       leftFilter(false);
     }
 
-    // Serial.print(left_count_flag);
     if (left_count_flag >= 5)
     {
-      // Serial.print("\tLeft");
       left_is_obstacle = true;
     }
     else
@@ -167,17 +153,13 @@ void checkObstacle()
       left_is_obstacle = false;
     }
 
-    // Serial.println();
     left_count_time = millis();
   }
 
   if (millis() - right_count_time > 50)
   {
-    // Serial.print("\t\t\t");
-    // Serial.print(right_count);
     if (takeCount(right_count) >= 3)
     {
-      // Serial.print("\tRight");
       rightFilter(true);
     }
     else
@@ -185,18 +167,14 @@ void checkObstacle()
       rightFilter(false);
     }
 
-    // Serial.print("\t\t\t");
-    // Serial.print(right_count_flag);
     if (right_count_flag >= 5)
     {
-      // Serial.print("\tRight");
       right_is_obstacle = true;
     }
     else
     {
       right_is_obstacle = false;
     }
-    // Serial.println();
 
     right_count_time = millis();
   }
@@ -295,10 +273,10 @@ void obstacleAvoidanceMode()
   }
 }
 
-void followMode()
+// Follow a hand: turn towards it, and move with `motion` when it is in front.
+void followHand(unsigned int distance_min, MOTION_MODE motion)
 {
-  unsigned int distance_min = 3;
-  unsigned int distance_max = 35;
+  const unsigned int distance_max = 35;
 
   switch (follow_flag)
   {
@@ -341,7 +319,7 @@ void followMode()
     else if (left_is_obstacle && right_is_obstacle)
     {
       rgb.flashGreenColorFront();
-      motion_mode = FORWARD;
+      motion_mode = motion;
     }
     else
     {
@@ -354,7 +332,7 @@ void followMode()
     if (distance_value > distance_min && distance_value < distance_max)
     {
       rgb.flashGreenColorFront();
-      motion_mode = FORWARD;
+      motion_mode = motion;
     }
     else
     {
@@ -368,77 +346,15 @@ void followMode()
   }
 }
 
+void followMode()
+{
+  followHand(3, FORWARD);
+}
+
+// Same as followMode(), but backs away from the hand.
 void followMode2()
 {
-  unsigned int distance_min = 5;
-  unsigned int distance_max = 35;
-
-  switch (follow_flag)
-  {
-  case 0:
-    if (millis() - follow_prev_time < 500)
-    {
-      motion_mode = STANDBY;
-      rgb.brightGreenColor();
-    }
-    else if (millis() - follow_prev_time >= 500)
-    {
-      if (left_is_obstacle || right_is_obstacle)
-      {
-        follow_flag = 1;
-      }
-      else
-      {
-        if (distance_value > distance_min && distance_value < distance_max)
-        {
-          follow_flag = 2;
-        }
-        else
-        {
-          follow_prev_time = millis();
-        }
-      }
-    }
-    break;
-  case 1:
-    if (left_is_obstacle && !right_is_obstacle)
-    {
-      rgb.flashGreenColorLeft();
-      motion_mode = TURNLEFT;
-    }
-    else if (!left_is_obstacle && right_is_obstacle)
-    {
-      rgb.flashGreenColorRight();
-      motion_mode = TURNRIGHT;
-    }
-    else if (left_is_obstacle && right_is_obstacle)
-    {
-      rgb.flashGreenColorFront();
-      motion_mode = BACKWARD;
-    }
-    else
-    {
-      follow_flag = 0;
-      motion_mode = STANDBY;
-      rgb.brightGreenColor();
-    }
-    break;
-  case 2:
-    if (distance_value > distance_min && distance_value < distance_max)
-    {
-      rgb.flashGreenColorFront();
-      motion_mode = BACKWARD;
-    }
-    else
-    {
-      follow_flag = 0;
-      motion_mode = STANDBY;
-      rgb.brightGreenColor();
-    }
-    break;
-  default:
-    break;
-  }
+  followHand(5, BACKWARD);
 }
 
 void measureDistance()

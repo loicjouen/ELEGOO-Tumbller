@@ -1,10 +1,3 @@
-/*
- * @Description: In User Settings Edit
- * @Author: your name
- * @Date: 2019-09-12 14:51:36
- * @LastEditTime: 2019-10-11 16:39:57
- * @LastEditors: Please set LastEditors
- */
 #include <Arduino.h>
 #include "Pins.h"
 #include "mode.h"
@@ -20,6 +13,11 @@ boolean carInitialize_en = true;
 
 void functionMode()
 {
+  if (safety_stop) // no autonomous mode while the motors are locked
+  {
+    function_mode = IDLE;
+    return;
+  }
   switch (function_mode)
   {
   case IDLE:
@@ -44,102 +42,43 @@ void functionMode()
 
 void setMotionState()
 {
+  int car_speed, turn_speed;
+  switch (function_mode)
+  {
+  case FOLLOW:
+  case FOLLOW2:
+    car_speed = 20;
+    turn_speed = 50;
+    break;
+  case BLUETOOTH:
+  case IRREMOTE:
+    car_speed = 80;
+    turn_speed = 80;
+    break;
+  default:
+    car_speed = 40;
+    turn_speed = 50;
+    break;
+  }
+  // Over Bluetooth the car can move and turn at the same time.
+  bool combine = function_mode == BLUETOOTH;
+
   switch (motion_mode)
   {
   case FORWARD:
-    switch (function_mode)
-    {
-    case FOLLOW:
-      setting_car_speed = 20;
-      setting_turn_speed = 0;
-      break;
-    case FOLLOW2:
-      setting_car_speed = 20;
-      setting_turn_speed = 0;
-      break;
-    case BLUETOOTH:
-      setting_car_speed = 80;
-      break;
-    case IRREMOTE:
-      setting_car_speed = 80;
-      setting_turn_speed = 0;
-      break;
-    default:
-      setting_car_speed = 40;
-      setting_turn_speed = 0;
-      break;
-    }
-    break;
   case BACKWARD:
-    switch (function_mode)
+    setting_car_speed = motion_mode == FORWARD ? car_speed : -car_speed;
+    if (!combine)
     {
-    case FOLLOW:
-      setting_car_speed = -20;
       setting_turn_speed = 0;
-      break;
-    case FOLLOW2:
-      setting_car_speed = -20;
-      setting_turn_speed = 0;
-      break;
-    case BLUETOOTH:
-      setting_car_speed = -80;
-      break;
-    case IRREMOTE:
-      setting_car_speed = -80;
-      setting_turn_speed = 0;
-      break;
-    default:
-      setting_car_speed = -40;
-      setting_turn_speed = 0;
-      break;
     }
     break;
   case TURNLEFT:
-    switch (function_mode)
-    {
-    case FOLLOW:
-      setting_car_speed = 0;
-      setting_turn_speed = 50;
-      break;
-    case FOLLOW2:
-      setting_car_speed = 0;
-      setting_turn_speed = 50;
-      break;
-    case BLUETOOTH:
-      setting_turn_speed = 80;
-      break;
-    case IRREMOTE:
-      setting_car_speed = 0;
-      setting_turn_speed = 80;
-      break;
-    default:
-      setting_car_speed = 0;
-      setting_turn_speed = 50;
-      break;
-    }
-    break;
   case TURNRIGHT:
-    switch (function_mode)
+    setting_turn_speed = motion_mode == TURNLEFT ? turn_speed : -turn_speed;
+    if (!combine)
     {
-    case FOLLOW:
       setting_car_speed = 0;
-      setting_turn_speed = -50;
-      break;
-    case FOLLOW2:
-      setting_car_speed = 0;
-      setting_turn_speed = -50;
-      break;
-    case BLUETOOTH:
-      setting_turn_speed = -80;
-      break;
-    case IRREMOTE:
-      setting_car_speed = 0;
-      setting_turn_speed = -80;
-      break;
-    default:
-      setting_car_speed = 0;
-      setting_turn_speed = -50;
-      break;
     }
     break;
   case STANDBY:
@@ -150,9 +89,8 @@ void setMotionState()
     if (millis() - start_prev_time > 1000)
     {
       function_mode = IDLE;
-      if (!battery_lockout && balance_angle_min <= carAngle() && carAngle() <= balance_angle_max)
+      if (resumeBalance())
       {
-        motion_mode = STANDBY;
         rgb.lightOff();
       }
     }
@@ -184,9 +122,9 @@ void keyEventHandle()
 {
   if (key_value != '\0')
   {
-    key_flag = key_value;
+    const char key = key_value;
 
-    switch (key_value)
+    switch (key)
     {
     case 's':
       rgb.lightOff();
@@ -219,62 +157,37 @@ void keyEventHandle()
       obstacle_avoidance_prev_time = millis();
       break;
     case '3':
-    rgb_loop:
-      key_value = '\0';
-      rgb.flag++;
-      if (rgb.flag > 6)
+      do
       {
-        rgb.flag = 1;
-      }
-      switch (rgb.flag)
-      {
-      case 0:
-        break;
-      case 1:
-        if (rgb.theaterChaseRainbow(50) && key_value == '3')
-          goto rgb_loop;
-        break;
-      case 2:
-        if (rgb.rainbowCycle(20) && key_value == '3')
-          goto rgb_loop;
-        break;
-      case 3:
-        if (rgb.theaterChase(127, 127, 127, 50) && key_value == '3')
-          goto rgb_loop;
-        break;
-      case 4:
-        if (rgb.rainbow(20) && key_value == '3')
-          goto rgb_loop;
-        break;
-      case 5:
-        if (rgb.whiteOverRainbow(20, 30, 4) && key_value == '3')
-          goto rgb_loop;
-        break;
-      case 6:
-        if (rgb.rainbowFade2White(3, 50, 50) && key_value == '3')
-          goto rgb_loop;
-        break;
-        break;
-      default:
-        break;
-      }
+        key_value = '\0';
+        rgb.flag = rgb.flag % 6 + 1;
+      } while (rgb.playEffect(rgb.flag) && key_value == '3'); // '3' again: next effect
       break;
     case '4':
       function_mode = IDLE;
       motion_mode = STOP;
+      manual_drive = true;
       carBack(110);
       delay((carAngle() - 30) * (carAngle() - 30) / 8);
+      manual_drive = false;
       carStop();
       start_prev_time = millis();
       rgb.brightRedColor();
       break;
     case '5':
-      if (millis() - start_prev_time > 500 && carAngle() >= balance_angle_min)
+      if (carAngle() < balance_angle_min) // lying on the side it cannot get up from
+      {
+        rgb.brightRedColor();
+      }
+      else if (!battery_lockout && millis() - start_prev_time > 500)
       {
         start_prev_time = millis();
-        motion_mode = START;
+        ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+        {
+          safety_stop = false;
+          motion_mode = START;
+        }
       }
-      motion_mode = START;
       break;
     case '6':
       rgb.brightness = 50;
@@ -318,7 +231,7 @@ void keyEventHandle()
     default:
       break;
     }
-    if (key_flag == key_value)
+    if (key == key_value)
     {
       key_value = '\0';
     }
@@ -327,7 +240,7 @@ void keyEventHandle()
 
 void setup()
 {
-
+  wdt_disable();
   Serial.begin(9600);
   ultrasonicInit();
   keyInit();

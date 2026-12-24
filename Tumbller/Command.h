@@ -1,8 +1,7 @@
 #include "EnableInterrupt.h"
 
 char key_value = '\0';
-char key_flag = '\0';
-char key_mode = 0;
+volatile char key_mode = 0;
 char prev_key_mode = 0;
 unsigned long key_mode_time = 0;
 
