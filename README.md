@@ -29,6 +29,8 @@ Le dossier `Tumbller/` contient le programme ELEGOO du 2024-03-01, avec les corr
 - **Commandes 4 (se coucher) et 5 (se relever)** : elles sont ignorées si le robot est déjà couché ou déjà en équilibre.
 - **Chien de garde** : la carte redémarre si la boucle d'équilibre s'arrête plus de 250 ms.
 
+- **Poussée contre un obstacle** : la régulation de vitesse ne peut plus demander qu'environ 8° d'inclinaison, et l'équilibre passe avant la rotation quand les moteurs sont presque au maximum.
+
 Les réglages PID sont inchangés.
 
 ## Modes
@@ -37,10 +39,11 @@ Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Dist
 Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `Ultrasonic.h`, ceux de l'exploration sont dans `Explore.h`.
 
 > En exploration, le robot ne voit ni le bord d'une table, ni un escalier, ni ce qui est derrière lui. Utilisez-le au sol.
+> Il peut encore tomber si une roue accroche un obstacle pendant qu'il tourne : restez à proximité. Les deux derniers essais (6 et 8 minutes) se sont terminés sans chute.
 
 | Appuis sur le bouton | Touche Bluetooth | Mode |
 |---|---|---|
-| 1 | `2` | Exploration : se promène, contourne les obstacles en roulant et préfère les endroits peu visités (pas encore testé sur le robot) |
+| 1 | `2` | Exploration : se promène, contourne les obstacles en roulant et préfère les endroits peu visités |
 | 2 | `0` | Distance constante : reste à environ 20 cm de la main et se tourne vers elle |
 | 3 | `s` | Équilibre sur place |
 | – | `f` `b` `l` `i` | Avancer, reculer, gauche, droite |
@@ -52,6 +55,11 @@ Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_..
 - **Gyroscope** : lignes droites, angle des pivots et pivot bloqué.
 - **Encodeurs** : robot coincé, et carte de 16 x 16 cases des endroits visités.
 - **Batterie** : vitesse réduite sous 7,4 V.
+- **Angle et vitesse des roues** : choc ou appui contre un obstacle que les autres capteurs ne voient pas. Le robot recule alors avant de tourner.
+
+## Console de diagnostic
+
+Le robot envoie son état 10 fois par seconde à 9600 bauds, par l'USB et par le Bluetooth (BLE, service `FFE0`, notifications sur `FFE1`). Le format des lignes est décrit en tête de `Tumbller/Telemetry.h`.
 
 ## Installation
 
