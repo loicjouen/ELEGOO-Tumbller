@@ -21,7 +21,7 @@ const int EXPLORE_WEAK_SPEED = 32;           // top speed below EXPLORE_WEAK_BAT
 const float EXPLORE_WEAK_BATTERY = 7.4;      // volts
 const int EXPLORE_MIN_SPEED = 18;
 const int EXPLORE_BACK_SPEED = -25;
-const int EXPLORE_BACK_START = -50;          // until the wheels really turn backwards
+const float EXPLORE_BACK_YAW = 8;            // degrees turned while backing up: a wheel hit something behind
 const int EXPLORE_TURN_SPEED = 60;
 const int EXPLORE_BEND = 45;                 // strongest turn while driving
 const float EXPLORE_HEADING_GAIN = 1.5;      // turn speed per degree of heading error
@@ -34,7 +34,7 @@ const float EXPLORE_ESCAPE_ANGLE = 150;      // turn at least this much out of a
 const unsigned char EXPLORE_TRAP_PIVOTS = 3; // this many turns without getting anywhere is a trap
 const unsigned long EXPLORE_PLAN_TIME = 3000; // ms
 const unsigned long EXPLORE_BACK_TIME = 2500; // at most
-const float EXPLORE_BACK_DISTANCE = 250;     // encoder pulses, roughly 8 cm
+const float EXPLORE_BACK_DISTANCE = 150;     // encoder pulses, roughly 5 cm, then the car rolls on for a while
 const unsigned long EXPLORE_TURN_TIMEOUT = 4000;
 const unsigned long EXPLORE_ESCAPE_TIMEOUT = 6500; // turning out of a trap: 300 degrees take about 5.5 s
 const float EXPLORE_BRAKE_SPEED = 18;        // stop rolling actively above this speed before turning; lower makes the car rock back
@@ -390,13 +390,13 @@ void exploreMode()
     break;
 
   case EXPLORE_BACK:
-    auto_speed = wheelSpeed() < EXPLORE_ROLLING_BACK ? EXPLORE_BACK_SPEED : EXPLORE_BACK_START;
+    auto_speed = EXPLORE_BACK_SPEED; // slowly: nothing sees what is behind
     auto_turn = 0;
     if (carAngle() > EXPLORE_BACK_PUSH_ANGLE || abs(wheelSpeed()) > EXPLORE_MOVING)
     {
       explore_free_time = millis();
     }
-    if (millis() - explore_free_time > EXPLORE_PUSH_TIME)
+    if (millis() - explore_free_time > EXPLORE_PUSH_TIME || turned > EXPLORE_BACK_YAW)
     {
       releasePush();
       explorePivot();
@@ -411,8 +411,17 @@ void exploreMode()
   {
     // Brake: with 0 the car would roll on for almost twice as far.
     float rolling = wheelSpeed();
-    bool brake = rolling > EXPLORE_BRAKE_SPEED || (explore_after_back && rolling < -EXPLORE_BRAKE_SPEED);
-    auto_speed = brake ? -rolling * EXPLORE_BRAKE_GAIN : 0;
+    auto_speed = rolling > EXPLORE_BRAKE_SPEED ? -rolling * EXPLORE_BRAKE_GAIN : 0;
+    if (explore_after_back && explore_turn_best == 0 && rolling < EXPLORE_ROLLING_BACK && elapsed < EXPLORE_BRAKING_TIME)
+    {
+      // Still rolling backwards: a wheel that catches something while turning
+      // throws the car over. Stop first, then turn.
+      auto_turn = 0;
+      explore_heading = carHeading();
+      explore_turn_time = millis();
+      explore_free_time = millis();
+      break;
+    }
     auto_turn = explore_side * EXPLORE_TURN_SPEED;
     float progress = (carHeading() - explore_heading) * gyro_side * explore_side; // 0 while gyro_side is unknown
     if (progress > explore_turn_best + 2)
@@ -458,7 +467,7 @@ void exploreMode()
     {
       exploreEnter(EXPLORE_BACK);
     }
-    else if (elapsed > EXPLORE_BLOCKED_TIME && turned < 8) // something holds the car: try the other way
+    else if (elapsed > EXPLORE_BLOCKED_TIME + (explore_after_back ? EXPLORE_BRAKING_TIME : 0) && turned < 8) // something holds the car: try the other way
     {
       explore_side = -explore_side;
       exploreEnter(EXPLORE_BACK);
