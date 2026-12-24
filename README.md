@@ -40,7 +40,7 @@ Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_..
 
 | Appuis sur le bouton | Touche Bluetooth | Mode |
 |---|---|---|
-| 1 | `2` | Exploration : se promène, ralentit près des obstacles et part vers le côté le plus dégagé (pas encore testé sur le robot) |
+| 1 | `2` | Exploration : se promène, contourne les obstacles en roulant et pivote seulement quand il est bloqué (pas encore testé sur le robot) |
 | 2 | `0` | Distance constante : reste à environ 20 cm de la main et se tourne vers elle |
 | 3 | `s` | Équilibre sur place |
 | – | `f` `b` `l` `i` | Avancer, reculer, gauche, droite |
