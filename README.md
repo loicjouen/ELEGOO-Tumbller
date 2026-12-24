@@ -17,7 +17,7 @@ Le dossier `Tumbller/` contient le programme ELEGOO du 2024-03-01, avec les corr
 - **Démarrage automatique** : il ne dépend plus d'un test à la milliseconde exacte.
 - **RAM** : environ 500 octets libérés.
 
-### Équilibre et sécurité (pas encore testé sur le robot)
+### Équilibre et sécurité
 
 - **Angle de départ** : il est mesuré à l'allumage au lieu de partir de 0°.
 - **Vibrations** : le filtre interne du MPU6050 est activé (98 Hz) et le bus I2C passe à 400 kHz.
