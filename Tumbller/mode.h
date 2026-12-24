@@ -2,7 +2,7 @@ enum FUNCTION_MODE
 {
   IDLE,
   IRREMOTE,
-  OBSTACLE,
+  EXPLORE,
   BLUETOOTH,
   KEEP_DISTANCE,
 } function_mode = IDLE;

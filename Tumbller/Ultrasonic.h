@@ -1,58 +1,23 @@
 #include "EnableInterrupt.h"
 
-bool left_flag[10] = {false};
-unsigned char left_count_flag = 0;
-unsigned char left_index = 0;
-bool right_flag[10] = {false};
-unsigned char right_count_flag = 0;
-unsigned char right_index = 0;
-
 volatile char measure_flag = 0;
 volatile unsigned long echo_duration = 0;
 double distance_value = 0;
 bool distance_updated = false; // a new echo has arrived
 unsigned long measure_prev_time = 0;
 unsigned long get_distance_prev_time = 0;
-char obstacle_avoidance_flag = 0;
-unsigned long obstacle_avoidance_prev_time = 0;
-long int turn_count = 0;
-
 unsigned long ir_send_time = 0;
 unsigned char left_receive_flag = 0;
 volatile unsigned int left_count = 0;
 unsigned long left_count_time = 0;
-bool left_is_obstacle = false;
 
 unsigned char right_receive_flag = 0;
 volatile unsigned int right_count = 0;
-// Smoothed number of infrared echoes per 50 ms (0 to about 3), faster and finer than *_is_obstacle.
+// Smoothed number of infrared echoes per 50 ms (0 to about 5).
 float left_level = 0;
 float right_level = 0;
 unsigned long right_count_time = 0;
-bool right_is_obstacle = false;
 
-void rightFilter(bool value)
-{
-  if (right_flag[right_index])
-    right_count_flag--;
-  if (value)
-    right_count_flag++;
-  right_flag[right_index] = value;
-  right_index++;
-  if (right_index >= 10)
-    right_index = 0;
-}
-void leftFilter(bool value)
-{
-  if (left_flag[left_index])
-    left_count_flag--;
-  if (value)
-    left_count_flag++;
-  left_flag[left_index] = value;
-  left_index++;
-  if (left_index >= 10)
-    left_index = 0;
-}
 /**
  * @brief 发送40个38KHz的脉冲
  * 
@@ -135,149 +100,20 @@ void checkObstacle()
 
   if (millis() - left_count_time > 50)
   {
-    unsigned int count = takeCount(left_count);
-    left_level = (left_level + count) / 2;
-    if (count >= 3)
-    {
-      left_is_obstacle = true;
-      leftFilter(true);
-    }
-    else
-    {
-      left_is_obstacle = false;
-      leftFilter(false);
-    }
-
-    if (left_count_flag >= 5)
-    {
-      left_is_obstacle = true;
-    }
-    else
-    {
-      left_is_obstacle = false;
-    }
-
+    left_level = (left_level + takeCount(left_count)) / 2;
     left_count_time = millis();
   }
 
   if (millis() - right_count_time > 50)
   {
-    unsigned int count = takeCount(right_count);
-    right_level = (right_level + count) / 2;
-    if (count >= 3)
-    {
-      rightFilter(true);
-    }
-    else
-    {
-      rightFilter(false);
-    }
-
-    if (right_count_flag >= 5)
-    {
-      right_is_obstacle = true;
-    }
-    else
-    {
-      right_is_obstacle = false;
-    }
-
+    right_level = (right_level + takeCount(right_count)) / 2;
     right_count_time = millis();
   }
 }
 
-void obstacleAvoidanceMode()
-{
-  unsigned int super_min = 3;
-  unsigned int distance_min = 10;
-  unsigned int distance_max = 45;
-  unsigned int super_max = 400;
-
-  if (left_is_obstacle && right_is_obstacle)
-  {
-    if (distance_value >= distance_min && distance_value <= distance_max)
-    {
-      if (turn_count >= 0)
-      {
-        motion_mode = TURNRIGHT;
-        rgb.flashYellowColorRight();
-        turn_count++;
-      }
-      else
-      {
-        motion_mode = TURNLEFT;
-        rgb.flashYellowColorLeft();
-        turn_count--;
-      }
-    }
-    else
-    {
-      motion_mode = BACKWARD;
-      rgb.flashYellowColorback();
-    }
-  }
-  else if (left_is_obstacle && !right_is_obstacle)
-  {
-    motion_mode = TURNRIGHT;
-    rgb.flashYellowColorRight();
-    turn_count++;
-  }
-  else if (!left_is_obstacle && right_is_obstacle)
-  {
-    motion_mode = TURNLEFT;
-    rgb.flashYellowColorLeft();
-    turn_count--;
-  }
-  else
-  {
-    switch (obstacle_avoidance_flag)
-    {
-    case 0:
-      if (distance_value < distance_max || distance_value > super_max)
-      {
-        obstacle_avoidance_flag = 1;
-        motion_mode = STANDBY;
-        rgb.brightYellowColor();
-      }
-      else
-      {
-        motion_mode = FORWARD;
-        rgb.flashYellowColorFront();
-      }
-      break;
-    case 1:
-      if (distance_value >= distance_max && distance_value <= super_max)
-      {
-        obstacle_avoidance_flag = 0;
-        motion_mode = FORWARD;
-        rgb.flashYellowColorFront();
-      }
-      else if (distance_value >= super_min && distance_value <= distance_min)
-      {
-        motion_mode = BACKWARD;
-        rgb.flashYellowColorback();
-      }
-      else
-      {
-        if (turn_count >= 0)
-        {
-          motion_mode = TURNRIGHT;
-          rgb.flashYellowColorRight();
-          turn_count++;
-        }
-        else
-        {
-          motion_mode = TURNLEFT;
-          rgb.flashYellowColorLeft();
-          turn_count--;
-        }
-      }
-      break;
-    default:
-      break;
-    }
-  }
-}
+// Speeds requested by the automatic modes.
+int auto_speed = 0;
+int auto_turn = 0;
 
 // Keep-distance mode: stay about 20 cm from a hand and turn towards it.
 const float HOLD_DISTANCE = 20;             // cm
@@ -292,8 +128,6 @@ const int HOLD_MAX_TURN = 70;
 const int HOLD_SEARCH_TURN = 50;            // the hand left the view: keep turning to its last side...
 const unsigned long HOLD_SEARCH_TIME = 1000; // ...for at most this long (ms)
 const unsigned long HOLD_LOST_TIME = 300;   // ms without seeing the hand before stopping
-int hold_speed = 0;
-int hold_turn = 0;
 float hold_samples[3];
 unsigned char hold_sample_count = 0;
 unsigned long hold_seen_time = 0;
@@ -302,8 +136,8 @@ unsigned long hold_side_time = 0;
 
 void keepDistanceStart()
 {
-  hold_speed = 0;
-  hold_turn = 0;
+  auto_speed = 0;
+  auto_turn = 0;
   hold_sample_count = 0;
   hold_side = 0;
 }
@@ -347,15 +181,15 @@ void keepDistanceMode()
         // The median ignores a single wrong echo.
         float a = hold_samples[0], b = hold_samples[1], c = hold_samples[2];
         float median = max(min(a, b), min(max(a, b), c));
-        int step = keepDistanceSpeed(median) - hold_speed;
-        hold_speed += constrain(step, -HOLD_MAX_STEP, HOLD_MAX_STEP);
+        int step = keepDistanceSpeed(median) - auto_speed;
+        auto_speed += constrain(step, -HOLD_MAX_STEP, HOLD_MAX_STEP);
       }
     }
   }
   bool hand_lost = millis() - hold_seen_time > HOLD_LOST_TIME;
   if (hand_lost) // also covers a sensor that stops answering
   {
-    hold_speed = 0;
+    auto_speed = 0;
     hold_sample_count = 0;
   }
 
@@ -364,35 +198,35 @@ void keepDistanceMode()
   if (abs(side) > HOLD_TURN_DEADBAND)
   {
     float turn = side * HOLD_TURN_GAIN;
-    hold_turn = constrain(turn, -HOLD_MAX_TURN, HOLD_MAX_TURN);
+    auto_turn = constrain(turn, -HOLD_MAX_TURN, HOLD_MAX_TURN);
     hold_side = side > 0 ? 1 : -1;
     hold_side_time = millis();
   }
   else if (hand_lost && millis() - hold_side_time < HOLD_SEARCH_TIME)
   {
-    hold_turn = hold_side * HOLD_SEARCH_TURN;
+    auto_turn = hold_side * HOLD_SEARCH_TURN;
   }
   else
   {
-    hold_turn = 0;
+    auto_turn = 0;
   }
 
-  if (hold_turn > 0)
+  if (auto_turn > 0)
   {
     motion_mode = TURNLEFT;
     rgb.flashGreenColorLeft();
   }
-  else if (hold_turn < 0)
+  else if (auto_turn < 0)
   {
     motion_mode = TURNRIGHT;
     rgb.flashGreenColorRight();
   }
-  else if (hold_speed > 0)
+  else if (auto_speed > 0)
   {
     motion_mode = FORWARD;
     rgb.flashGreenColorFront();
   }
-  else if (hold_speed < 0)
+  else if (auto_speed < 0)
   {
     motion_mode = BACKWARD;
     rgb.flashGreenColorback();

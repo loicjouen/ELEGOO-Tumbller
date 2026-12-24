@@ -29,7 +29,7 @@ int encoder_left_pulse_num_speed = 0;
 int encoder_right_pulse_num_speed = 0;
 double speed_control_output = 0;
 double rotation_control_output = 0;
-double speed_filter = 0;
+volatile double speed_filter = 0;
 int speed_control_period_count = 0;
 double car_speed_integeral = 0;
 double speed_filter_old = 0;
@@ -38,6 +38,7 @@ int setting_turn_speed = 0;
 double pwm_left = 0;
 double pwm_right = 0;
 volatile float kalmanfilter_angle;
+volatile float car_heading = 0; // degrees, only meaningful as a difference over a few seconds
 
 // Number of consecutive failed MPU6050 reads (5 ms each) before the motors are cut.
 const unsigned char MPU_MAX_FAILURES = 5;
@@ -53,6 +54,27 @@ float carAngle()
     angle = kalmanfilter_angle;
   }
   return angle;
+}
+
+float carHeading()
+{
+  float heading;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+  {
+    heading = car_heading;
+  }
+  return heading;
+}
+
+// Measured speed, in the same unit as setting_car_speed.
+float wheelSpeed()
+{
+  float speed;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+  {
+    speed = speed_filter;
+  }
+  return speed;
 }
 char balance_angle_min = -22;
 char balance_angle_max = 22;
@@ -219,6 +241,7 @@ void balanceCar()
   }
   kalmanfilter.Angle(ay, az, gx, gz, dt, Q_angle, Q_gyro, R_angle, C_0);
   kalmanfilter_angle = kalmanfilter.angle;
+  car_heading += kalmanfilter.Gyro_z * dt;
   double balance_control_output = kp_balance * (kalmanfilter_angle - angle_zero) + kd_balance * (kalmanfilter.Gyro_x - angular_velocity_zero);
 
   speed_control_period_count++; 

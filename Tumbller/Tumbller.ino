@@ -5,6 +5,7 @@
 #include "BalanceCar.h"
 #include "Rgb.h"
 #include "Ultrasonic.h"
+#include "Explore.h"
 #include "voltage.h"
 #include "EnableInterrupt.h"
 
@@ -24,8 +25,8 @@ void functionMode()
     break;
   case IRREMOTE:
     break;
-  case OBSTACLE:
-    obstacleAvoidanceMode();
+  case EXPLORE:
+    exploreMode();
     break;
   case BLUETOOTH:
     break;
@@ -64,10 +65,10 @@ void setMotionState()
     setting_turn_speed = 0;
   }
 
-  if (function_mode == KEEP_DISTANCE && motion_mode != STOP && motion_mode != START)
+  if ((function_mode == KEEP_DISTANCE || function_mode == EXPLORE) && motion_mode != STOP && motion_mode != START)
   {
-    setting_car_speed = hold_speed;
-    setting_turn_speed = hold_turn;
+    setting_car_speed = auto_speed;
+    setting_turn_speed = auto_turn;
     return;
   }
 
@@ -155,9 +156,9 @@ void keyEventHandle()
       motion_mode = TURNRIGHT;
       break;
     case '2':
-      function_mode = OBSTACLE;
-      obstacle_avoidance_flag = 0;
-      obstacle_avoidance_prev_time = millis();
+      function_mode = EXPLORE;
+      randomSeed(micros());
+      exploreStart();
       break;
     case '4':
       function_mode = IDLE;

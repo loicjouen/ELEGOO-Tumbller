@@ -33,12 +33,14 @@ Les réglages PID sont inchangés.
 
 ## Modes
 
-Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Distance constante » remplace le suivi inversé.
-Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `Ultrasonic.h`.
+Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Distance constante » remplace le suivi inversé. « Exploration » remplace l'évitement d'obstacles.
+Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `Ultrasonic.h`, ceux de l'exploration sont dans `Explore.h`.
+
+> En exploration, le robot ne voit ni le bord d'une table, ni un escalier, ni ce qui est derrière lui. Utilisez-le au sol.
 
 | Appuis sur le bouton | Touche Bluetooth | Mode |
 |---|---|---|
-| 1 | `2` | Évitement d'obstacles |
+| 1 | `2` | Exploration : se promène, ralentit près des obstacles et part vers le côté le plus dégagé (pas encore testé sur le robot) |
 | 2 | `0` | Distance constante : reste à environ 20 cm de la main et se tourne vers elle |
 | 3 | `s` | Équilibre sur place |
 | – | `f` `b` `l` `i` | Avancer, reculer, gauche, droite |
