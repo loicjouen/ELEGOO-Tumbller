@@ -169,7 +169,7 @@ void keyEventHandle()
       // The effects block loop(): stand still, or the car would keep driving
       // without watching for obstacles.
       function_mode = IDLE;
-      if (motion_mode != STOP && motion_mode != START)
+      if (motion_mode != STOP) // also ends START, which suspends the fall detection
       {
         motion_mode = STANDBY;
       }
