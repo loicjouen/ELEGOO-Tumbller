@@ -280,6 +280,7 @@ void setup()
   start_prev_time = millis();
   function_mode = IDLE;
   motion_mode = STOP;
+  paintStack();
   carInitialize();
 }
 void loop()

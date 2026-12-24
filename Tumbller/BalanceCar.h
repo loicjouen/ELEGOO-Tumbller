@@ -201,9 +201,22 @@ void releasePush()
   release_periods = RELEASE_PERIODS; // one byte: no need to block the interrupt
 }
 
-// Called from the control interrupt only.
-void safetyStop()
+enum SAFETY_REASON
 {
+  NO_STOP,
+  SENSOR_FAILURE,
+  RUNAWAY,
+  FALLEN,
+};
+volatile unsigned char safety_reason = NO_STOP; // cause of the last safety stop
+
+// Called from the control interrupt only.
+void safetyStop(unsigned char reason)
+{
+  if (!safety_stop)
+  {
+    safety_reason = reason;
+  }
   safety_stop = true;
   motion_mode = STOP;
   upright_ticks = 0;
@@ -253,7 +266,7 @@ void balanceCar()
     }
     if (mpu_failures >= MPU_MAX_FAILURES)
     {
-      safetyStop();
+      safetyStop(SENSOR_FAILURE);
     }
     return;
   }
@@ -324,11 +337,11 @@ void balanceCar()
     if (saturated_ticks >= RUNAWAY_TICKS)
     {
       hold_ticks = RUNAWAY_HOLD_TICKS;
-      safetyStop();
+      safetyStop(RUNAWAY);
     }
     else if (fallen)
     {
-      safetyStop();
+      safetyStop(FALLEN);
     }
   }
 
