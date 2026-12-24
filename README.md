@@ -25,6 +25,7 @@ Le dossier `Tumbller/` contient le programme ELEGOO du 2024-03-01, avec les corr
 - **Redémarrage** : après une chute, le robot doit être tenu à moins de 15° de la verticale pendant 0,3 s. Il repart sans garder les anciennes valeurs de vitesse.
 - **Arrêt de sécurité** : les modes suivi et obstacle ne peuvent plus l'annuler.
 - **Robot soulevé ou bloqué** : les moteurs se coupent après 1 s à pleine puissance, avec 3 s de pause.
+- **USB seul** : les moteurs restent coupés quand la batterie est absente ou éteinte (moins de 5,5 V), dès l'allumage. Sur cette carte, le 5 V de l'USB remonte sinon jusqu'aux moteurs.
 - **Modes** : le robot s'arrête sur place pendant les effets lumineux, et un nouveau mode ne garde plus la vitesse du précédent.
 - **Commandes 4 (se coucher) et 5 (se relever)** : elles sont ignorées si le robot est déjà couché ou déjà en équilibre.
 - **Chien de garde** : la carte redémarre si la boucle d'équilibre s'arrête plus de 250 ms.
