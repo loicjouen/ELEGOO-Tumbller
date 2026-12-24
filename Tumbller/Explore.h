@@ -37,7 +37,9 @@ const unsigned long EXPLORE_BACK_TIME = 2500; // at most
 const float EXPLORE_BACK_DISTANCE = 250;     // encoder pulses, roughly 8 cm
 const unsigned long EXPLORE_TURN_TIMEOUT = 4000;
 const unsigned long EXPLORE_ESCAPE_TIMEOUT = 6500; // turning out of a trap: 300 degrees take about 5.5 s
-const float EXPLORE_BRAKE_SPEED = 10;        // stop rolling actively above this speed before turning
+const float EXPLORE_BRAKE_SPEED = 18;        // stop rolling actively above this speed before turning; lower makes the car rock back
+const float EXPLORE_BRAKE_GAIN = 0.7;
+const float EXPLORE_ROLLING_BACK = -10;      // rocking back after braking, not leaning on something
 // A wheel that catches an obstacle turns the car the wrong way, just before it falls.
 const float EXPLORE_SNAG_ANGLE = 3;            // degrees lost
 const unsigned long EXPLORE_SNAG_TIME = 250;   // or no progress for this long (normally 13 degrees)
@@ -50,11 +52,15 @@ const float EXPLORE_MOVING = 5;                // wheel speed
 // the distance sensors do not see.
 const float EXPLORE_PUSH_ANGLE = 4.5;
 const unsigned long EXPLORE_PUSH_TIME = 200;
+// With nothing in sight it may be the edge of a carpet: the car gets over it in
+// up to 1 s, leaning about 4 degrees. Insist a little before backing up.
+const float EXPLORE_CARPET_ANGLE = 6;
+const unsigned long EXPLORE_CARPET_TIME = 1200;
 // The same while turning on the spot. A wheel that catches the obstacle then
 // throws the car backwards, so back up before that happens.
 const float EXPLORE_PIVOT_PUSH_ANGLE = 2.5;
 const float EXPLORE_BACK_PUSH_ANGLE = -5;      // backing up against something: there is no sensor behind
-const unsigned long EXPLORE_SETTLE_TIME = 1000; // the car also leans forward when it stops backing up
+const unsigned long EXPLORE_SETTLE_TIME = 700; // the car also leans forward when it stops backing up
 // Hitting something: the wheels lose this much speed within 4 measurements (0.2 s).
 const float EXPLORE_IMPACT = 15;
 const unsigned char EXPLORE_IMPACT_SAMPLES = 4;
@@ -250,26 +256,28 @@ void explorePivot()
 
 void exploreDrive(bool new_distance, bool left_near, bool right_near)
 {
+  // Right after a turn the car may still be braking or rocking.
+  bool settling = explore_after_pivot && millis() - explore_state_time < EXPLORE_BRAKING_TIME;
+  bool carpet = explore_last_distance >= EXPLORE_OPEN && !left_near && !right_near;
   bool impact = false;
   if (new_distance)
   {
     float speed = max(wheelSpeed(), 0); // still rolling backwards after backing up is not an impact
-    impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT && auto_speed >= EXPLORE_MIN_SPEED &&
-             !(explore_after_pivot && millis() - explore_state_time < EXPLORE_BRAKING_TIME);
+    impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT && auto_speed >= EXPLORE_MIN_SPEED && !settling && !carpet;
     memmove(explore_speeds + 1, explore_speeds, sizeof(explore_speeds) - sizeof(explore_speeds[0]));
     explore_speeds[0] = speed;
   }
   bool moving = wheelSpeed() > EXPLORE_MOVING;
-  if (moving)
+  if (moving && !settling)
   {
     explore_launched = true;
   }
-  if (moving || auto_speed < EXPLORE_MIN_SPEED)
+  if (moving || settling || wheelSpeed() < -EXPLORE_MOVING || auto_speed < EXPLORE_MIN_SPEED)
   {
     explore_moving_time = millis();
   }
-  bool stuck = millis() - explore_moving_time > (explore_launched ? EXPLORE_STUCK_TIME : EXPLORE_LAUNCH_TIME);
-  if (moving || carAngle() < EXPLORE_PUSH_ANGLE)
+  bool stuck = millis() - explore_moving_time > (explore_launched ? (carpet ? EXPLORE_CARPET_TIME : EXPLORE_STUCK_TIME) : EXPLORE_LAUNCH_TIME);
+  if (moving || carAngle() < (carpet ? EXPLORE_CARPET_ANGLE : EXPLORE_PUSH_ANGLE) || wheelSpeed() < EXPLORE_ROLLING_BACK)
   {
     explore_free_time = millis();
   }
@@ -382,7 +390,7 @@ void exploreMode()
     break;
 
   case EXPLORE_BACK:
-    auto_speed = wheelSpeed() < -EXPLORE_BRAKE_SPEED ? EXPLORE_BACK_SPEED : EXPLORE_BACK_START;
+    auto_speed = wheelSpeed() < EXPLORE_ROLLING_BACK ? EXPLORE_BACK_SPEED : EXPLORE_BACK_START;
     auto_turn = 0;
     if (carAngle() > EXPLORE_BACK_PUSH_ANGLE || abs(wheelSpeed()) > EXPLORE_MOVING)
     {
@@ -403,7 +411,8 @@ void exploreMode()
   {
     // Brake: with 0 the car would roll on for almost twice as far.
     float rolling = wheelSpeed();
-    auto_speed = abs(rolling) > EXPLORE_BRAKE_SPEED ? -rolling : 0;
+    bool brake = rolling > EXPLORE_BRAKE_SPEED || (explore_after_back && rolling < -EXPLORE_BRAKE_SPEED);
+    auto_speed = brake ? -rolling * EXPLORE_BRAKE_GAIN : 0;
     auto_turn = explore_side * EXPLORE_TURN_SPEED;
     float progress = (carHeading() - explore_heading) * gyro_side * explore_side; // 0 while gyro_side is unknown
     if (progress > explore_turn_best + 2)
@@ -441,7 +450,7 @@ void exploreMode()
         break;
       }
     }
-    if (carAngle() < EXPLORE_PIVOT_PUSH_ANGLE || (explore_after_back && elapsed < EXPLORE_SETTLE_TIME))
+    if (carAngle() < EXPLORE_PIVOT_PUSH_ANGLE || rolling < EXPLORE_ROLLING_BACK || (explore_after_back && elapsed < EXPLORE_SETTLE_TIME))
     {
       explore_free_time = millis();
     }
