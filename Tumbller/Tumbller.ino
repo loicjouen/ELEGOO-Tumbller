@@ -63,6 +63,15 @@ void setMotionState()
   // Over Bluetooth the car can move and turn at the same time.
   bool combine = function_mode == BLUETOOTH;
 
+  // Do not carry the speed of the previous mode over to the new one.
+  static FUNCTION_MODE previous_mode = IDLE;
+  if (function_mode != previous_mode)
+  {
+    previous_mode = function_mode;
+    setting_car_speed = 0;
+    setting_turn_speed = 0;
+  }
+
   switch (motion_mode)
   {
   case FORWARD:
@@ -157,6 +166,15 @@ void keyEventHandle()
       obstacle_avoidance_prev_time = millis();
       break;
     case '3':
+      // The effects block loop(): stand still, or the car would keep driving
+      // without watching for obstacles.
+      function_mode = IDLE;
+      if (motion_mode != STOP && motion_mode != START)
+      {
+        motion_mode = STANDBY;
+      }
+      setting_car_speed = 0;
+      setting_turn_speed = 0;
       do
       {
         key_value = '\0';
@@ -166,15 +184,22 @@ void keyEventHandle()
     case '4':
       function_mode = IDLE;
       motion_mode = STOP;
-      manual_drive = true;
-      carBack(110);
-      delay((carAngle() - 30) * (carAngle() - 30) / 8);
-      manual_drive = false;
+      if (balance_angle_min <= carAngle() && carAngle() <= balance_angle_max) // already lying down otherwise
+      {
+        manual_drive = true;
+        carBack(110);
+        delay((carAngle() - 30) * (carAngle() - 30) / 8);
+        manual_drive = false;
+      }
       carStop();
       start_prev_time = millis();
       rgb.brightRedColor();
       break;
     case '5':
+      if (motion_mode != STOP) // already balancing: START would suspend the fall detection
+      {
+        break;
+      }
       if (carAngle() < balance_angle_min) // lying on the side it cannot get up from
       {
         rgb.brightRedColor();
