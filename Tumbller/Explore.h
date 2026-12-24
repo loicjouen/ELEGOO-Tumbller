@@ -8,14 +8,15 @@
 
 const float EXPLORE_CLEAR = 150;             // cm, further away makes no difference
 const float EXPLORE_NO_ECHO = 400;           // the sensor returns about 805 cm without an echo
-const float EXPLORE_SLOW = 110;              // start slowing down and bending the path
+const float EXPLORE_SLOW = 120;              // start slowing down and bending the path
 const float EXPLORE_OPEN = 60;               // open enough to leave after turning
 const float EXPLORE_TURN = 30;               // turn on the spot
 const float EXPLORE_TOO_CLOSE = 12;          // back up first
 const float EXPLORE_LOOKAHEAD = 5;           // measurements (50 ms each) to predict the distance
+const float EXPLORE_BRAKING = 0.55;          // cm driven before a new speed takes effect, per unit of speed
 const float EXPLORE_NEAR = 1.5;              // infrared level of a close obstacle
-const int EXPLORE_MAX_SPEED = 55;
-const int EXPLORE_WEAK_SPEED = 40;           // top speed below EXPLORE_WEAK_BATTERY
+const int EXPLORE_MAX_SPEED = 40;
+const int EXPLORE_WEAK_SPEED = 32;           // top speed below EXPLORE_WEAK_BATTERY
 const float EXPLORE_WEAK_BATTERY = 7.4;      // volts
 const int EXPLORE_MIN_SPEED = 18;
 const int EXPLORE_BACK_SPEED = -25;
@@ -24,16 +25,20 @@ const int EXPLORE_BEND = 45;                 // strongest turn while driving
 const float EXPLORE_HEADING_GAIN = 1.5;      // turn speed per degree of heading error
 const int EXPLORE_HEADING_TURN = 25;
 const float EXPLORE_MIN_ANGLE = 20;          // degrees
-const float EXPLORE_EXTRA_ANGLE = 140;       // keep looking for a less visited way out at most this far
-const float EXPLORE_VISITS_ANGLE = 25;       // accept one more visit for every such turn
+const float EXPLORE_EXTRA_ANGLE = 90;        // keep looking for a less visited way out at most this far
+const float EXPLORE_VISITS_ANGLE = 12;       // accept one more visit for every such turn
 const float EXPLORE_MAX_ANGLE = 200;
 const float EXPLORE_ESCAPE_ANGLE = 150;      // turn at least this much out of a trap
 const unsigned char EXPLORE_TRAP_PIVOTS = 4; // this many turns without getting anywhere is a trap
 const unsigned long EXPLORE_PLAN_TIME = 3000; // ms
-const unsigned long EXPLORE_BACK_TIME = 500;
+const unsigned long EXPLORE_BACK_TIME = 1500; // at most
+const float EXPLORE_BACK_DISTANCE = 250;     // encoder pulses, roughly 8 cm
 const unsigned long EXPLORE_TURN_TIMEOUT = 4000;
 const unsigned long EXPLORE_BLOCKED_TIME = 900; // turning without the gyro moving
-const unsigned long EXPLORE_STUCK_TIME = 600;
+// The car has to lean before it moves: about 1 s was measured from a standstill.
+const unsigned long EXPLORE_LAUNCH_TIME = 1600;
+const unsigned long EXPLORE_STUCK_TIME = 700;  // stopped after having moved
+const float EXPLORE_MOVING = 5;                // wheel speed
 const unsigned long EXPLORE_SENSOR_TIME = 500;
 
 // Map of visited places: 16 x 16 cells that wrap around. The size of a cell is
@@ -57,6 +62,8 @@ unsigned long explore_state_time = 0;
 unsigned long explore_sample_time = 0;
 unsigned long explore_moving_time = 0;
 unsigned long explore_plan_time = 0;
+bool explore_launched = false;   // the car has started to move in this state
+float explore_state_distance = 0; // odometer when the current state began
 float explore_heading = 0;       // heading when the current state began
 float explore_goal = 0;          // heading to follow in open space
 float explore_last_distance = 0;
@@ -81,6 +88,8 @@ void exploreEnter(EXPLORE_STATE state)
   explore_state_time = millis();
   explore_heading = carHeading();
   explore_moving_time = millis();
+  explore_launched = false;
+  explore_state_distance = carDistance();
 }
 
 void exploreClearMap()
@@ -176,10 +185,10 @@ void exploreNewDistance()
   }
   explore_approach = explore_approach * 0.6 + approach * 0.4;
   explore_distance = min(distance, explore_last_distance);
-  if (explore_approach > 0)
-  {
-    explore_distance = max(explore_distance - explore_approach * EXPLORE_LOOKAHEAD, 0);
-  }
+  // The car reacts slowly: brake for where it will be. The wheels are more
+  // reliable, the ultrasonic sensor also sees what comes towards the car.
+  float ahead = max(explore_approach * EXPLORE_LOOKAHEAD, wheelSpeed() * EXPLORE_BRAKING);
+  explore_distance = max(explore_distance - max(ahead, 0), 0);
   explore_last_distance = distance;
 }
 
@@ -203,11 +212,16 @@ void explorePivot()
 
 void exploreDrive(bool new_distance, bool left_near, bool right_near)
 {
-  if (auto_speed < EXPLORE_MIN_SPEED || wheelSpeed() > auto_speed * 0.3)
+  bool moving = wheelSpeed() > EXPLORE_MOVING;
+  if (moving)
+  {
+    explore_launched = true;
+  }
+  if (moving || auto_speed < EXPLORE_MIN_SPEED)
   {
     explore_moving_time = millis();
   }
-  bool stuck = millis() - explore_moving_time > EXPLORE_STUCK_TIME;
+  bool stuck = millis() - explore_moving_time > (explore_launched ? EXPLORE_STUCK_TIME : EXPLORE_LAUNCH_TIME);
   bool touching = left_near && right_near && !explore_echo;
 
   if (touching || stuck || explore_last_distance < EXPLORE_TOO_CLOSE)
@@ -318,7 +332,7 @@ void exploreMode()
   case EXPLORE_BACK:
     auto_speed = EXPLORE_BACK_SPEED;
     auto_turn = 0;
-    if (elapsed > EXPLORE_BACK_TIME)
+    if (carDistance() < explore_state_distance - EXPLORE_BACK_DISTANCE || elapsed > EXPLORE_BACK_TIME)
     {
       explorePivot();
     }
