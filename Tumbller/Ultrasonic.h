@@ -25,6 +25,9 @@ bool left_is_obstacle = false;
 
 unsigned char right_receive_flag = 0;
 volatile unsigned int right_count = 0;
+// Smoothed number of infrared echoes per 50 ms (0 to about 3), faster and finer than *_is_obstacle.
+float left_level = 0;
+float right_level = 0;
 unsigned long right_count_time = 0;
 bool right_is_obstacle = false;
 
@@ -132,7 +135,9 @@ void checkObstacle()
 
   if (millis() - left_count_time > 50)
   {
-    if (takeCount(left_count) >= 3)
+    unsigned int count = takeCount(left_count);
+    left_level = (left_level + count) / 2;
+    if (count >= 3)
     {
       left_is_obstacle = true;
       leftFilter(true);
@@ -157,7 +162,9 @@ void checkObstacle()
 
   if (millis() - right_count_time > 50)
   {
-    if (takeCount(right_count) >= 3)
+    unsigned int count = takeCount(right_count);
+    right_level = (right_level + count) / 2;
+    if (count >= 3)
     {
       rightFilter(true);
     }
@@ -276,22 +283,29 @@ void obstacleAvoidanceMode()
 const float HOLD_DISTANCE = 20;             // cm
 const float HOLD_DEADBAND = 2;              // cm, stand still within this error
 const float HOLD_RANGE = 50;                // cm, anything further away is not the hand
-const float HOLD_GAIN = 1.5;                // speed per cm of error
-const int HOLD_MAX_SPEED = 25;
-const int HOLD_MAX_STEP = 4;                // speed change per measurement, for smooth starts
-const int HOLD_TURN_SPEED = 40;
+const float HOLD_GAIN = 2.2;                // speed per cm of error
+const int HOLD_MAX_SPEED = 45;
+const int HOLD_MAX_STEP = 7;                // speed change per measurement, for smooth starts
+const float HOLD_TURN_GAIN = 25;            // turn speed per unit of left/right difference
+const float HOLD_TURN_DEADBAND = 0.8;       // smaller left/right differences are ignored
+const int HOLD_MAX_TURN = 70;
+const int HOLD_SEARCH_TURN = 50;            // the hand left the view: keep turning to its last side...
+const unsigned long HOLD_SEARCH_TIME = 1000; // ...for at most this long (ms)
 const unsigned long HOLD_LOST_TIME = 300;   // ms without seeing the hand before stopping
 int hold_speed = 0;
 int hold_turn = 0;
 float hold_samples[3];
 unsigned char hold_sample_count = 0;
 unsigned long hold_seen_time = 0;
+char hold_side = 0; // last side where the hand was seen: 1 left, -1 right
+unsigned long hold_side_time = 0;
 
 void keepDistanceStart()
 {
   hold_speed = 0;
   hold_turn = 0;
   hold_sample_count = 0;
+  hold_side = 0;
 }
 
 // Speed for a given distance: 0 near HOLD_DISTANCE, then proportional to the error.
@@ -338,16 +352,25 @@ void keepDistanceMode()
       }
     }
   }
-  if (millis() - hold_seen_time > HOLD_LOST_TIME) // also covers a sensor that stops answering
+  bool hand_lost = millis() - hold_seen_time > HOLD_LOST_TIME;
+  if (hand_lost) // also covers a sensor that stops answering
   {
     hold_speed = 0;
     hold_sample_count = 0;
   }
 
-  // The infrared sensors tell on which side the hand is.
-  if (left_is_obstacle != right_is_obstacle)
+  // The infrared sensors tell on which side the hand is. This also works while driving.
+  float side = left_level - right_level;
+  if (abs(side) > HOLD_TURN_DEADBAND)
   {
-    hold_turn = left_is_obstacle ? HOLD_TURN_SPEED : -HOLD_TURN_SPEED;
+    float turn = side * HOLD_TURN_GAIN;
+    hold_turn = constrain(turn, -HOLD_MAX_TURN, HOLD_MAX_TURN);
+    hold_side = side > 0 ? 1 : -1;
+    hold_side_time = millis();
+  }
+  else if (hand_lost && millis() - hold_side_time < HOLD_SEARCH_TIME)
+  {
+    hold_turn = hold_side * HOLD_SEARCH_TURN;
   }
   else
   {
