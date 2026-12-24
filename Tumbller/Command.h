@@ -51,11 +51,27 @@ void keyInit()
   enableInterrupt(KEY_MODE, keyValue, FALLING);
 }
 
+// A Bluetooth order to move is only valid for this long. If the connection is
+// lost while driving, nobody can send the order to stop.
+const unsigned long BLUETOOTH_ORDER_TIME = 3000; // ms
+unsigned long bluetooth_time = 0;
+
+void checkBluetoothOrder()
+{
+  if (function_mode == BLUETOOTH && motion_mode != STANDBY && motion_mode != STOP && motion_mode != START &&
+      millis() - bluetooth_time > BLUETOOTH_ORDER_TIME)
+  {
+    key_value = 's';
+    function_mode = IDLE;
+  }
+}
+
 bool getBluetoothData()
 {
   if (Serial.available())
   {
     char c = Serial.read();
+    bluetooth_time = millis();
     if (c != '\0' && c != '\n')
     {
       key_value = c;

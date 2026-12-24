@@ -36,6 +36,10 @@ const unsigned long EXPLORE_BACK_TIME = 2500; // at most
 const float EXPLORE_BACK_DISTANCE = 250;     // encoder pulses, roughly 8 cm
 const unsigned long EXPLORE_TURN_TIMEOUT = 4000;
 const unsigned long EXPLORE_ESCAPE_TIMEOUT = 6500; // turning out of a trap: 300 degrees take about 5.5 s
+const float EXPLORE_BRAKE_SPEED = 10;        // stop rolling actively above this speed before turning
+// A wheel that catches an obstacle turns the car the wrong way, just before it falls.
+const float EXPLORE_SNAG_ANGLE = 3;            // degrees lost
+const unsigned long EXPLORE_SNAG_TIME = 250;   // or no progress for this long (normally 13 degrees)
 const unsigned long EXPLORE_BLOCKED_TIME = 900; // turning without the gyro moving
 // The car has to lean before it moves: about 1 s was measured from a standstill.
 const unsigned long EXPLORE_LAUNCH_TIME = 1600;
@@ -79,6 +83,8 @@ unsigned long explore_plan_time = 0;
 unsigned long explore_free_time = 0; // last time the car was not pushing
 float explore_speeds[EXPLORE_IMPACT_SAMPLES]; // latest wheel speeds while driving, newest first
 bool explore_after_back = false; // the car was backing up before the current state
+float explore_turn_best = 0;     // degrees turned so far in the right direction
+unsigned long explore_turn_time = 0; // last progress of the turn
 bool explore_launched = false;   // the car has started to move in this state
 float explore_state_distance = 0; // odometer when the current state began
 float explore_heading = 0;       // heading when the current state began
@@ -109,6 +115,8 @@ void exploreEnter(EXPLORE_STATE state)
   explore_heading = carHeading();
   explore_moving_time = millis();
   explore_free_time = millis();
+  explore_turn_best = 0;
+  explore_turn_time = millis();
   if (state == EXPLORE_BACK)
   {
     releasePush();
@@ -388,8 +396,18 @@ void exploreMode()
 
   case EXPLORE_PIVOT:
   {
-    auto_speed = 0;
+    // Brake: with 0 the car would roll on for almost twice as far.
+    float rolling = wheelSpeed();
+    auto_speed = rolling > EXPLORE_BRAKE_SPEED ? -rolling : 0;
     auto_turn = explore_side * EXPLORE_TURN_SPEED;
+    float progress = (carHeading() - explore_heading) * gyro_side * explore_side; // 0 while gyro_side is unknown
+    if (progress > explore_turn_best + 2)
+    {
+      explore_turn_best = progress;
+      explore_turn_time = millis();
+    }
+    bool snagged = explore_turn_best > 10 &&
+                   (progress < explore_turn_best - EXPLORE_SNAG_ANGLE || millis() - explore_turn_time > EXPLORE_SNAG_TIME);
     if (gyro_side == 0 && turned > 15)
     {
       gyro_side = (carHeading() > explore_heading) == (explore_side > 0) ? 1 : -1;
@@ -422,7 +440,7 @@ void exploreMode()
     {
       explore_free_time = millis();
     }
-    if (millis() - explore_free_time > EXPLORE_PUSH_TIME) // turning against something
+    if (snagged || millis() - explore_free_time > EXPLORE_PUSH_TIME) // turning against something
     {
       exploreEnter(EXPLORE_BACK);
     }
@@ -440,7 +458,7 @@ void exploreMode()
   }
   }
 
-  if (auto_speed < 0)
+  if (explore_state == EXPLORE_BACK)
   {
     motion_mode = BACKWARD;
     rgb.flashYellowColorback();

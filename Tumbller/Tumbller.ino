@@ -259,6 +259,7 @@ void loop()
 {
   getKeyValue();
   getBluetoothData();
+  checkBluetoothOrder();
   keyEventHandle();
   getDistance();
   voltageMeasure();
