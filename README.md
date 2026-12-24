@@ -4,7 +4,7 @@ ELEGOO TumbllerV1.1 Self-Balancing Car Tutorial
 Fork de [elegooofficial/ELEGOO-TumbllerV1.1-Self-Balancing-Car-Tutorial](https://github.com/elegooofficial/ELEGOO-TumbllerV1.1-Self-Balancing-Car-Tutorial).
 Le dossier `Tumbller/` contient le programme ELEGOO du 2024-03-01, avec les corrections ci-dessous.
 
-> Le programme compile pour Arduino Uno, mais ces modifications n'ont pas encore été testées sur le robot.
+> Programme testé sur un Tumbller V1.1 (Arduino Uno).
 > Pour le premier essai, tenez le robot et soyez prêt à couper l'alimentation.
 
 ## Corrections
