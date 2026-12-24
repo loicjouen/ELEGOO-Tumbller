@@ -33,7 +33,7 @@ Les réglages PID sont inchangés.
 
 ## Modes
 
-Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Distance constante » remplace le suivi inversé (pas encore testé sur le robot).
+Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Distance constante » remplace le suivi inversé.
 Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `Ultrasonic.h`.
 
 | Appuis sur le bouton | Touche Bluetooth | Mode |
