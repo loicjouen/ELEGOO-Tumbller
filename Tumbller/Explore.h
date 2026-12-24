@@ -10,6 +10,7 @@ const float EXPLORE_CLEAR = 150;             // cm, further away makes no differ
 const float EXPLORE_NO_ECHO = 400;           // the sensor returns about 805 cm without an echo
 const float EXPLORE_SLOW = 120;              // start slowing down and bending the path
 const float EXPLORE_OPEN = 60;               // open enough to leave after turning
+const float EXPLORE_WIDE = 110;             // a sure way out of a trap: a corner of the room looks 60 cm deep too
 const float EXPLORE_TURN = 30;               // turn on the spot
 const float EXPLORE_TOO_CLOSE = 12;          // back up first
 const float EXPLORE_LOOKAHEAD = 5;           // measurements (50 ms each) to predict the distance
@@ -29,11 +30,12 @@ const float EXPLORE_EXTRA_ANGLE = 90;        // keep looking for a less visited 
 const float EXPLORE_VISITS_ANGLE = 12;       // accept one more visit for every such turn
 const float EXPLORE_MAX_ANGLE = 200;
 const float EXPLORE_ESCAPE_ANGLE = 150;      // turn at least this much out of a trap
-const unsigned char EXPLORE_TRAP_PIVOTS = 4; // this many turns without getting anywhere is a trap
+const unsigned char EXPLORE_TRAP_PIVOTS = 3; // this many turns without getting anywhere is a trap
 const unsigned long EXPLORE_PLAN_TIME = 3000; // ms
 const unsigned long EXPLORE_BACK_TIME = 2500; // at most
 const float EXPLORE_BACK_DISTANCE = 250;     // encoder pulses, roughly 8 cm
 const unsigned long EXPLORE_TURN_TIMEOUT = 4000;
+const unsigned long EXPLORE_ESCAPE_TIMEOUT = 6500; // turning out of a trap: 300 degrees take about 5.5 s
 const unsigned long EXPLORE_BLOCKED_TIME = 900; // turning without the gyro moving
 // The car has to lean before it moves: about 1 s was measured from a standstill.
 const unsigned long EXPLORE_LAUNCH_TIME = 1600;
@@ -77,6 +79,7 @@ float explore_approach = 0;      // cm per measurement
 bool explore_echo = false;
 float explore_pivot_start = 0;   // odometer at the last way out
 unsigned char explore_pivots = 0;
+bool explore_no_way_out = false; // the last turn found nothing: take the first opening
 bool explore_encounter = false;  // an obstacle is in range
 int explore_side = 1;            // side used to get around an obstacle: 1 left, -1 right
 char gyro_side = 0;              // sign of the gyro for a left turn, learnt from the first turns
@@ -174,6 +177,7 @@ void exploreStart()
   explore_approach = 0;
   explore_echo = false;
   explore_encounter = false;
+  explore_no_way_out = false;
   explore_pivots = 0;
   explore_sample_time = millis();
   explore_plan_time = millis();
@@ -363,19 +367,21 @@ void exploreMode()
       exploreClearMap(); // the map was drawn without a heading
     }
     bool trapped = explore_pivots >= EXPLORE_TRAP_PIVOTS;
-    float min_angle = trapped ? EXPLORE_ESCAPE_ANGLE : EXPLORE_MIN_ANGLE;
+    bool sure = explore_no_way_out || (trapped && explore_last_distance >= EXPLORE_WIDE);
+    float min_angle = trapped && !sure ? EXPLORE_ESCAPE_ANGLE : EXPLORE_MIN_ANGLE;
     bool open = explore_last_distance >= EXPLORE_OPEN && explore_distance >= EXPLORE_OPEN && !left_near && !right_near;
     if (new_distance && turned >= min_angle && open)
     {
       // Leave towards a place that has not been visited much, and get less
       // demanding while turning.
       float extra = turned - min_angle;
-      if (exploreVisits(0) <= 2 + extra / EXPLORE_VISITS_ANGLE || extra >= EXPLORE_EXTRA_ANGLE)
+      if (sure || exploreVisits(0) <= 2 + extra / EXPLORE_VISITS_ANGLE || extra >= EXPLORE_EXTRA_ANGLE)
       {
         if (trapped)
         {
           explore_pivots = 0;
         }
+        explore_no_way_out = false;
         explore_goal = exploreHeading();
         explore_plan_time = millis();
         exploreChooseSide();
@@ -388,8 +394,9 @@ void exploreMode()
       explore_side = -explore_side;
       exploreEnter(EXPLORE_BACK);
     }
-    else if (turned >= EXPLORE_MAX_ANGLE + (trapped ? 100 : 0) || elapsed > EXPLORE_TURN_TIMEOUT)
+    else if (turned >= EXPLORE_MAX_ANGLE + (trapped ? 100 : 0) || elapsed > (trapped ? EXPLORE_ESCAPE_TIMEOUT : EXPLORE_TURN_TIMEOUT))
     {
+      explore_no_way_out = true;
       exploreEnter(EXPLORE_BACK); // no way out from here: make room and try again
     }
     break;
