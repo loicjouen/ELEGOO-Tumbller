@@ -8,7 +8,8 @@ enum FUNCTION_MODE
   FOLLOW2,
 } function_mode = IDLE;
 
-enum MOTION_MODE
+// Written by both loop() and the 5 ms control interrupt.
+volatile enum MOTION_MODE
 {
   STANDBY,
   FORWARD,
@@ -18,3 +19,6 @@ enum MOTION_MODE
   STOP,
   START,
 } motion_mode = START;
+
+// Set when the battery is too low: the motor driver stays off until it is recharged.
+volatile bool battery_lockout = false;

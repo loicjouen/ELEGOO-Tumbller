@@ -33,7 +33,7 @@ void KalmanFilter::Kalman_Filter(double angle_m, double gyro_m,float dt,float Q_
 
 void KalmanFilter::Angle(int16_t ax, int16_t ay, int16_t az, int16_t gx, int16_t gy, int16_t gz, float dt, float Q_angle, float Q_gyro, float R_angle, float C_0, float K1) {
   float Angle = atan2(ay , az) * 57.3;
-  Gyro_x = (gx - 128.1) / 131;
+  Gyro_x = (gx - gyro_x_offset) / 131;
   Kalman_Filter(Angle, Gyro_x, dt, Q_angle, Q_gyro, R_angle, C_0);
-  Gyro_z = -gz / 131;
+  Gyro_z = -(gz - gyro_z_offset) / 131; // float: integer division dropped everything below 1 deg/s
 }

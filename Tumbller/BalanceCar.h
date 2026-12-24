@@ -13,6 +13,7 @@
 
 #include "MPU6050.h"
 #include "Wire.h"
+#include <util/atomic.h>
 MPU6050 mpu;
 KalmanFilter kalmanfilter;
 
@@ -43,7 +44,23 @@ int setting_car_speed = 0;
 int setting_turn_speed = 0;
 double pwm_left = 0;
 double pwm_right = 0;
-float kalmanfilter_angle;
+volatile float kalmanfilter_angle;
+
+// Number of consecutive failed MPU6050 reads (5 ms each) before the motors are cut.
+const unsigned char MPU_MAX_FAILURES = 5;
+unsigned char mpu_failures = 0;
+
+// A float takes several instructions to read on AVR, so the control interrupt
+// could change it halfway through. Use this from loop() code.
+float carAngle()
+{
+  float angle;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+  {
+    angle = kalmanfilter_angle;
+  }
+  return angle;
+}
 // char balance_angle_min = -27;
 // char balance_angle_max = 27;
 char balance_angle_min = -22;
@@ -53,7 +70,7 @@ void carStop()
 {
   digitalWrite(AIN1, HIGH);
   digitalWrite(BIN1, LOW);
-  digitalWrite(STBY_PIN, HIGH);
+  digitalWrite(STBY_PIN, battery_lockout ? LOW : HIGH);
   analogWrite(PWMA_LEFT, 0);
   analogWrite(PWMB_RIGHT, 0);
 }
@@ -74,14 +91,85 @@ void carBack(unsigned char speed)
   analogWrite(PWMB_RIGHT, speed);
 }
 
+// Same as mpu.getMotion6(), but reports whether the sensor actually answered.
+bool readMotion6()
+{
+  uint8_t data[14];
+  if (I2Cdev::readBytes(MPU6050_DEFAULT_ADDRESS, MPU6050_RA_ACCEL_XOUT_H, 14, data) != 14)
+  {
+    return false;
+  }
+  ax = (((int16_t)data[0]) << 8) | data[1];
+  ay = (((int16_t)data[2]) << 8) | data[3];
+  az = (((int16_t)data[4]) << 8) | data[5];
+  gx = (((int16_t)data[8]) << 8) | data[9];
+  gy = (((int16_t)data[10]) << 8) | data[11];
+  gz = (((int16_t)data[12]) << 8) | data[13];
+  return true;
+}
+
+// Average the gyro at power-up. If the car is being moved (or the sensor fails),
+// the factory default offsets are kept.
+void calibrateGyro()
+{
+  const int samples = 100;
+  const int max_spread = 130; // about 1 deg/s
+  long sum_x = 0, sum_z = 0;
+  int16_t min_x = 32767, max_x = -32768, min_z = 32767, max_z = -32768;
+  for (int i = 0; i < samples; i++)
+  {
+    if (!readMotion6())
+    {
+      return;
+    }
+    sum_x += gx;
+    sum_z += gz;
+    min_x = min(min_x, gx);
+    max_x = max(max_x, gx);
+    min_z = min(min_z, gz);
+    max_z = max(max_z, gz);
+    delay(2);
+  }
+  if ((long)max_x - min_x > max_spread || (long)max_z - min_z > max_spread)
+  {
+    return;
+  }
+  kalmanfilter.gyro_x_offset = (float)sum_x / samples;
+  kalmanfilter.gyro_z_offset = (float)sum_z / samples;
+}
+
 void balanceCar()
 {
-  sei();
+  // Interrupts are still disabled here: take the encoder counts before
+  // re-enabling them, otherwise pulses can be lost.
   encoder_left_pulse_num_speed += pwm_left < 0 ? -encoder_count_left_a : encoder_count_left_a;
   encoder_right_pulse_num_speed += pwm_right < 0 ? -encoder_count_right_a : encoder_count_right_a;
   encoder_count_left_a = 0;
   encoder_count_right_a = 0;
-  mpu.getMotion6(&ax, &ay, &az, &gx, &gy, &gz);
+  sei();
+  if (!readMotion6())
+  {
+    // Skip an isolated failure, but never keep driving without a sensor.
+    if (mpu_failures < MPU_MAX_FAILURES)
+    {
+      mpu_failures++;
+    }
+    if (mpu_failures >= MPU_MAX_FAILURES)
+    {
+      motion_mode = STOP;
+      car_speed_integeral = 0;
+      setting_car_speed = 0;
+      pwm_left = 0;
+      pwm_right = 0;
+      carStop();
+    }
+    return;
+  }
+  mpu_failures = 0;
+  if (battery_lockout)
+  {
+    motion_mode = STOP;
+  }
   kalmanfilter.Angle(ax, ay, az, gx, gy, gz, dt, Q_angle, Q_gyro, R_angle, C_0, K1);
   kalmanfilter_angle = kalmanfilter.angle;
   double balance_control_output = kp_balance * (kalmanfilter_angle - angle_zero) + kd_balance * (kalmanfilter.Gyro_x - angular_velocity_zero);
@@ -172,7 +260,10 @@ void carInitialize()
   pinMode(STBY_PIN, OUTPUT);
   carStop();
   Wire.begin();
+  Wire.setWireTimeout(3000, true); // a stuck I2C bus must not freeze the control loop
   mpu.initialize();
+  delay(100); // let the gyro settle after wake-up
+  calibrateGyro();
   enableInterrupt(ENCODER_LEFT_A_PIN | PINCHANGEINTERRUPT, encoderCountLeftA, CHANGE);
   enableInterrupt(ENCODER_RIGHT_A_PIN, encoderCountRightA, CHANGE);
   MsTimer2::set(5, balanceCar);

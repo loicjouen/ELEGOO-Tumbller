@@ -150,7 +150,7 @@ void setMotionState()
     if (millis() - start_prev_time > 1000)
     {
       function_mode = IDLE;
-      if (balance_angle_min <= kalmanfilter_angle && kalmanfilter_angle <= balance_angle_max)
+      if (!battery_lockout && balance_angle_min <= carAngle() && carAngle() <= balance_angle_max)
       {
         motion_mode = STANDBY;
         rgb.lightOff();
@@ -160,7 +160,7 @@ void setMotionState()
   case START:
     if (millis() - start_prev_time > 2000)
     {
-      if (balance_angle_min <= kalmanfilter_angle && kalmanfilter_angle <= balance_angle_max)
+      if (balance_angle_min <= carAngle() && carAngle() <= balance_angle_max)
       {
         car_speed_integeral = 0;
         setting_car_speed = 0;
@@ -263,13 +263,13 @@ void keyEventHandle()
       function_mode = IDLE;
       motion_mode = STOP;
       carBack(110);
-      delay((kalmanfilter_angle - 30) * (kalmanfilter_angle - 30) / 8);
+      delay((carAngle() - 30) * (carAngle() - 30) / 8);
       carStop();
       start_prev_time = millis();
       rgb.brightRedColor();
       break;
     case '5':
-      if (millis() - start_prev_time > 500 && kalmanfilter_angle >= balance_angle_min)
+      if (millis() - start_prev_time > 500 && carAngle() >= balance_angle_min)
       {
         start_prev_time = millis();
         motion_mode = START;
@@ -334,6 +334,8 @@ void setup()
   rgb.initialize();
   voltageInit();
   start_prev_time = millis();
+  function_mode = IDLE;
+  motion_mode = STOP;
   carInitialize();
 }
 void loop()
@@ -351,17 +353,15 @@ void loop()
   if (millis() - print_time > 100)
   {
     print_time = millis();
-    Serial.println(kalmanfilter.angle);
+    Serial.println(carAngle());
   }
-  static unsigned long start_time;
-  if (millis() - start_time < 10)
+  static bool auto_start_done = false;
+  if (!auto_start_done && millis() >= 2000) // Enter the pendulum, the car balances...
   {
-    function_mode = IDLE;
-    motion_mode = STOP;
-    carStop();
-  }
-  if (millis() - start_time == 2000) // Enter the pendulum, the car balances...
-  {
-    key_value = '5';
+    auto_start_done = true;
+    if (millis() < 3000) // too late if a light effect was started in the meantime
+    {
+      key_value = '5';
+    }
   }
 }

@@ -15,7 +15,8 @@ bool right_flag[10] = {false};
 unsigned char right_count_flag = 0;
 unsigned char right_index = 0;
 
-char measure_flag = 0;
+volatile char measure_flag = 0;
+volatile unsigned long echo_duration = 0;
 double distance_value = 0;
 unsigned long measure_prev_time = 0;
 unsigned long get_distance_prev_time = 0;
@@ -27,13 +28,13 @@ long int turn_count = 0;
 
 unsigned long ir_send_time = 0;
 unsigned char left_receive_flag = 0;
-unsigned int left_count = 0;
+volatile unsigned int left_count = 0;
 unsigned long left_count_time = 0;
 bool left_test_flag = false;
 bool left_is_obstacle = false;
 
 unsigned char right_receive_flag = 0;
-unsigned int right_count = 0;
+volatile unsigned int right_count = 0;
 unsigned long right_count_time = 0;
 bool right_test_flag = false;
 bool right_is_obstacle = false;
@@ -120,6 +121,18 @@ void ultrasonicInit()
   enableInterrupt(RIGHT_RECEIVE_PIN, rightReceive, FALLING);
 }
 
+// Read and clear a counter that is incremented by an interrupt.
+unsigned int takeCount(volatile unsigned int &counter)
+{
+  unsigned int value;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+  {
+    value = counter;
+    counter = 0;
+  }
+  return value;
+}
+
 void checkObstacle()
 {
   if (millis() - ir_send_time > 15)
@@ -131,7 +144,7 @@ void checkObstacle()
   if (millis() - left_count_time > 50)
   {
     // Serial.print(left_count);
-    if (left_count >= 3)
+    if (takeCount(left_count) >= 3)
     {
       // Serial.print("\tLeft");
       left_is_obstacle = true;
@@ -155,7 +168,6 @@ void checkObstacle()
     }
 
     // Serial.println();
-    left_count = 0;
     left_count_time = millis();
   }
 
@@ -163,7 +175,7 @@ void checkObstacle()
   {
     // Serial.print("\t\t\t");
     // Serial.print(right_count);
-    if (right_count >= 3)
+    if (takeCount(right_count) >= 3)
     {
       // Serial.print("\tRight");
       rightFilter(true);
@@ -186,7 +198,6 @@ void checkObstacle()
     }
     // Serial.println();
 
-    right_count = 0;
     right_count_time = millis();
   }
 }
@@ -440,13 +451,18 @@ void measureDistance()
   }
   else if (measure_flag == 1)
   {
-    distance_value = (micros() - measure_prev_time) * 0.017; //340.29 m/s / 2 -> (340.29*100 cm) /(1000*1000 us) / 2 = 0.0170145
+    echo_duration = micros() - measure_prev_time;
     measure_flag = 2;
   }
 }
 
 void getDistance()
 {
+  if (measure_flag == 2) // echo complete: the interrupt no longer touches echo_duration
+  {
+    distance_value = echo_duration * 0.017; //340.29 m/s / 2 -> (340.29*100 cm) /(1000*1000 us) / 2 = 0.0170145
+    measure_flag = 3;
+  }
   if (millis() - get_distance_prev_time > 50)
   {
     get_distance_prev_time = millis();
