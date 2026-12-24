@@ -45,6 +45,13 @@ const float EXPLORE_MOVING = 5;                // wheel speed
 // the distance sensors do not see.
 const float EXPLORE_PUSH_ANGLE = 4.5;
 const unsigned long EXPLORE_PUSH_TIME = 200;
+// The same while turning on the spot. A wheel that catches the obstacle then
+// throws the car backwards, so back up before that happens.
+const float EXPLORE_PIVOT_PUSH_ANGLE = 2.5;
+const unsigned long EXPLORE_SETTLE_TIME = 700; // the car also leans forward when it stops backing up
+// Hitting something: the wheels lose this much speed within 4 measurements (0.2 s).
+const float EXPLORE_IMPACT = 15;
+const unsigned char EXPLORE_IMPACT_SAMPLES = 4;
 const unsigned long EXPLORE_SENSOR_TIME = 500;
 
 // Map of visited places: 16 x 16 cells that wrap around. The size of a cell is
@@ -69,6 +76,8 @@ unsigned long explore_sample_time = 0;
 unsigned long explore_moving_time = 0;
 unsigned long explore_plan_time = 0;
 unsigned long explore_free_time = 0; // last time the car was not pushing
+float explore_speeds[EXPLORE_IMPACT_SAMPLES]; // latest wheel speeds while driving, newest first
+bool explore_after_back = false; // the car was backing up before the current state
 bool explore_launched = false;   // the car has started to move in this state
 float explore_state_distance = 0; // odometer when the current state began
 float explore_heading = 0;       // heading when the current state began
@@ -92,7 +101,9 @@ float exploreHeading()
 
 void exploreEnter(EXPLORE_STATE state)
 {
+  explore_after_back = explore_state == EXPLORE_BACK;
   explore_state = state;
+  memset(explore_speeds, 0, sizeof(explore_speeds));
   explore_state_time = millis();
   explore_heading = carHeading();
   explore_moving_time = millis();
@@ -226,6 +237,14 @@ void explorePivot()
 
 void exploreDrive(bool new_distance, bool left_near, bool right_near)
 {
+  bool impact = false;
+  if (new_distance)
+  {
+    float speed = wheelSpeed();
+    impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT && auto_speed >= EXPLORE_MIN_SPEED;
+    memmove(explore_speeds + 1, explore_speeds, sizeof(explore_speeds) - sizeof(explore_speeds[0]));
+    explore_speeds[0] = max(speed, 0);
+  }
   bool moving = wheelSpeed() > EXPLORE_MOVING;
   if (moving)
   {
@@ -243,7 +262,7 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
   bool pushing = millis() - explore_free_time > EXPLORE_PUSH_TIME;
   bool touching = left_near && right_near && !explore_echo;
 
-  if (touching || stuck || pushing || explore_last_distance < EXPLORE_TOO_CLOSE)
+  if (touching || stuck || pushing || impact || explore_last_distance < EXPLORE_TOO_CLOSE)
   {
     exploreEnter(EXPLORE_BACK);
     return;
@@ -389,7 +408,15 @@ void exploreMode()
         break;
       }
     }
-    if (elapsed > EXPLORE_BLOCKED_TIME && turned < 8) // something holds the car: try the other way
+    if (carAngle() < EXPLORE_PIVOT_PUSH_ANGLE || (explore_after_back && elapsed < EXPLORE_SETTLE_TIME))
+    {
+      explore_free_time = millis();
+    }
+    if (millis() - explore_free_time > EXPLORE_PUSH_TIME) // turning against something
+    {
+      exploreEnter(EXPLORE_BACK);
+    }
+    else if (elapsed > EXPLORE_BLOCKED_TIME && turned < 8) // something holds the car: try the other way
     {
       explore_side = -explore_side;
       exploreEnter(EXPLORE_BACK);
