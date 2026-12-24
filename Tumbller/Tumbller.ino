@@ -27,13 +27,10 @@ void functionMode()
   case OBSTACLE:
     obstacleAvoidanceMode();
     break;
-  case FOLLOW:
-    followMode();
-    break;
   case BLUETOOTH:
     break;
-  case FOLLOW2:
-    followMode2();
+  case BACK_AWAY:
+    backAwayMode();
     break;
   default:
     break;
@@ -45,8 +42,7 @@ void setMotionState()
   int car_speed, turn_speed;
   switch (function_mode)
   {
-  case FOLLOW:
-  case FOLLOW2:
+  case BACK_AWAY:
     car_speed = 20;
     turn_speed = 50;
     break;
@@ -155,31 +151,10 @@ void keyEventHandle()
       rgb.flashBlueColorRight();
       motion_mode = TURNRIGHT;
       break;
-    case '1':
-      function_mode = FOLLOW;
-      follow_flag = 0;
-      follow_prev_time = millis();
-      break;
     case '2':
       function_mode = OBSTACLE;
       obstacle_avoidance_flag = 0;
       obstacle_avoidance_prev_time = millis();
-      break;
-    case '3':
-      // The effects block loop(): stand still, or the car would keep driving
-      // without watching for obstacles.
-      function_mode = IDLE;
-      if (motion_mode != STOP) // also ends START, which suspends the fall detection
-      {
-        motion_mode = STANDBY;
-      }
-      setting_car_speed = 0;
-      setting_turn_speed = 0;
-      do
-      {
-        key_value = '\0';
-        rgb.flag = rgb.flag % 6 + 1;
-      } while (rgb.playEffect(rgb.flag) && key_value == '3'); // '3' again: next effect
       break;
     case '4':
       function_mode = IDLE;
@@ -245,7 +220,7 @@ void keyEventHandle()
       rgb.show();
       break;
     case '0':
-      function_mode = FOLLOW2;
+      function_mode = BACK_AWAY;
       follow_flag = 0;
       follow_prev_time = millis();
       break;
@@ -297,9 +272,6 @@ void loop()
   if (!auto_start_done && millis() >= 2000) // Enter the pendulum, the car balances...
   {
     auto_start_done = true;
-    if (millis() < 3000) // too late if a light effect was started in the meantime
-    {
-      key_value = '5';
-    }
+    key_value = '5';
   }
 }

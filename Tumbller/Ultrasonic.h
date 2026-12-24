@@ -273,9 +273,10 @@ void obstacleAvoidanceMode()
   }
 }
 
-// Follow a hand: turn towards it, and move with `motion` when it is in front.
-void followHand(unsigned int distance_min, MOTION_MODE motion)
+// Turn towards a hand, then back away from it.
+void backAwayMode()
 {
+  const unsigned int distance_min = 5;
   const unsigned int distance_max = 35;
 
   switch (follow_flag)
@@ -319,7 +320,7 @@ void followHand(unsigned int distance_min, MOTION_MODE motion)
     else if (left_is_obstacle && right_is_obstacle)
     {
       rgb.flashGreenColorFront();
-      motion_mode = motion;
+      motion_mode = BACKWARD;
     }
     else
     {
@@ -332,7 +333,7 @@ void followHand(unsigned int distance_min, MOTION_MODE motion)
     if (distance_value > distance_min && distance_value < distance_max)
     {
       rgb.flashGreenColorFront();
-      motion_mode = motion;
+      motion_mode = BACKWARD;
     }
     else
     {
@@ -344,17 +345,6 @@ void followHand(unsigned int distance_min, MOTION_MODE motion)
   default:
     break;
   }
-}
-
-void followMode()
-{
-  followHand(3, FORWARD);
-}
-
-// Same as followMode(), but backs away from the hand.
-void followMode2()
-{
-  followHand(5, BACKWARD);
 }
 
 void measureDistance()
