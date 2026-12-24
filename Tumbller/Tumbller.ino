@@ -7,6 +7,7 @@
 #include "Ultrasonic.h"
 #include "Explore.h"
 #include "voltage.h"
+#include "Telemetry.h"
 #include "EnableInterrupt.h"
 
 unsigned long start_prev_time = 0;
@@ -265,12 +266,7 @@ void loop()
   functionMode();
   checkObstacle();
   rgb.blink(100);
-  static unsigned long print_time;
-  if (millis() - print_time > 100)
-  {
-    print_time = millis();
-    Serial.println(carAngle());
-  }
+  telemetry();
   static bool auto_start_done = false;
   if (!auto_start_done && millis() >= 2000) // Enter the pendulum, the car balances...
   {
