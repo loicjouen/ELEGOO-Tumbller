@@ -21,6 +21,7 @@ const int EXPLORE_WEAK_SPEED = 32;           // top speed below EXPLORE_WEAK_BAT
 const float EXPLORE_WEAK_BATTERY = 7.4;      // volts
 const int EXPLORE_MIN_SPEED = 18;
 const int EXPLORE_BACK_SPEED = -25;
+const int EXPLORE_BACK_START = -50;          // until the wheels really turn backwards
 const int EXPLORE_TURN_SPEED = 60;
 const int EXPLORE_BEND = 45;                 // strongest turn while driving
 const float EXPLORE_HEADING_GAIN = 1.5;      // turn speed per degree of heading error
@@ -53,10 +54,11 @@ const unsigned long EXPLORE_PUSH_TIME = 200;
 // throws the car backwards, so back up before that happens.
 const float EXPLORE_PIVOT_PUSH_ANGLE = 2.5;
 const float EXPLORE_BACK_PUSH_ANGLE = -5;      // backing up against something: there is no sensor behind
-const unsigned long EXPLORE_SETTLE_TIME = 700; // the car also leans forward when it stops backing up
+const unsigned long EXPLORE_SETTLE_TIME = 1000; // the car also leans forward when it stops backing up
 // Hitting something: the wheels lose this much speed within 4 measurements (0.2 s).
 const float EXPLORE_IMPACT = 15;
 const unsigned char EXPLORE_IMPACT_SAMPLES = 4;
+const unsigned long EXPLORE_BRAKING_TIME = 1000; // the wheels may still be braking after a turn: not an impact
 const unsigned long EXPLORE_SENSOR_TIME = 500;
 
 // Map of visited places: 16 x 16 cells that wrap around. The size of a cell is
@@ -83,6 +85,7 @@ unsigned long explore_plan_time = 0;
 unsigned long explore_free_time = 0; // last time the car was not pushing
 float explore_speeds[EXPLORE_IMPACT_SAMPLES]; // latest wheel speeds while driving, newest first
 bool explore_after_back = false; // the car was backing up before the current state
+bool explore_after_pivot = false;
 float explore_turn_best = 0;     // degrees turned so far in the right direction
 unsigned long explore_turn_time = 0; // last progress of the turn
 bool explore_launched = false;   // the car has started to move in this state
@@ -109,6 +112,7 @@ float exploreHeading()
 void exploreEnter(EXPLORE_STATE state)
 {
   explore_after_back = explore_state == EXPLORE_BACK;
+  explore_after_pivot = explore_state == EXPLORE_PIVOT;
   explore_state = state;
   memset(explore_speeds, 0, sizeof(explore_speeds));
   explore_state_time = millis();
@@ -250,7 +254,8 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
   if (new_distance)
   {
     float speed = max(wheelSpeed(), 0); // still rolling backwards after backing up is not an impact
-    impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT && auto_speed >= EXPLORE_MIN_SPEED;
+    impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT && auto_speed >= EXPLORE_MIN_SPEED &&
+             !(explore_after_pivot && millis() - explore_state_time < EXPLORE_BRAKING_TIME);
     memmove(explore_speeds + 1, explore_speeds, sizeof(explore_speeds) - sizeof(explore_speeds[0]));
     explore_speeds[0] = speed;
   }
@@ -377,7 +382,7 @@ void exploreMode()
     break;
 
   case EXPLORE_BACK:
-    auto_speed = EXPLORE_BACK_SPEED;
+    auto_speed = wheelSpeed() < -EXPLORE_BRAKE_SPEED ? EXPLORE_BACK_SPEED : EXPLORE_BACK_START;
     auto_turn = 0;
     if (carAngle() > EXPLORE_BACK_PUSH_ANGLE || abs(wheelSpeed()) > EXPLORE_MOVING)
     {
@@ -398,7 +403,7 @@ void exploreMode()
   {
     // Brake: with 0 the car would roll on for almost twice as far.
     float rolling = wheelSpeed();
-    auto_speed = rolling > EXPLORE_BRAKE_SPEED ? -rolling : 0;
+    auto_speed = abs(rolling) > EXPLORE_BRAKE_SPEED ? -rolling : 0;
     auto_turn = explore_side * EXPLORE_TURN_SPEED;
     float progress = (carHeading() - explore_heading) * gyro_side * explore_side; // 0 while gyro_side is unknown
     if (progress > explore_turn_best + 2)

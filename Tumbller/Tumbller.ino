@@ -39,6 +39,33 @@ void functionMode()
   }
 }
 
+// Standing still, the car used to turn slowly by itself. Keep the heading, but
+// follow when somebody turns the car by hand.
+const float HOLD_HEADING_GAIN = 2;       // turn speed per degree
+const int HOLD_HEADING_TURN = 15;
+const float HOLD_HEADING_RANGE = 15;     // degrees: turned by hand, take the new heading
+const unsigned long HOLD_HEADING_SETTLE = 700; // ms, let the previous movement end
+
+int holdHeading()
+{
+  static float target = 0;
+  static unsigned long start_time = 0;
+  static unsigned long last_time = 0;
+  float heading = carHeading();
+  if (millis() - last_time > 100) // just started to stand still
+  {
+    start_time = millis();
+  }
+  last_time = millis();
+  float error = heading - target; // the raw heading decreases when turning left
+  if (millis() - start_time < HOLD_HEADING_SETTLE || abs(error) > HOLD_HEADING_RANGE)
+  {
+    target = heading;
+    return 0;
+  }
+  return constrain(error * HOLD_HEADING_GAIN, -HOLD_HEADING_TURN, HOLD_HEADING_TURN);
+}
+
 void setMotionState()
 {
   int car_speed, turn_speed;
@@ -93,7 +120,7 @@ void setMotionState()
     break;
   case STANDBY:
     setting_car_speed = 0;
-    setting_turn_speed = 0;
+    setting_turn_speed = holdHeading();
     break;
   case STOP:
     if (millis() - start_prev_time > 1000)
