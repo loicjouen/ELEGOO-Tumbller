@@ -99,6 +99,13 @@ const unsigned int RUNAWAY_HOLD_TICKS = 600; // pause after a runaway
 volatile unsigned char upright_ticks = 0;
 unsigned char saturated_ticks = 0;
 volatile unsigned int hold_ticks = 0;
+
+// The speed loop may ask for this much power at most, i.e. for a lean of about
+// 8 degrees (440 / kp_balance). Pushing against an obstacle used to build up a
+// larger lean, and the car fell when the obstacle gave way.
+const double SPEED_OUTPUT_MAX = 440;
+const unsigned char RELEASE_PERIODS = 15; // 40 ms each, to let go of a push smoothly
+volatile unsigned char release_periods = 0;
 volatile bool manual_drive = false; // loop() is driving the motors itself (key '4')
 
 void carStop()
@@ -184,6 +191,14 @@ void resetControl()
   pwm_left = 0;
   pwm_right = 0;
   saturated_ticks = 0;
+  release_periods = 0;
+}
+
+// Forget the push that built up against an obstacle. Otherwise the car keeps
+// leaning on it instead of backing up.
+void releasePush()
+{
+  release_periods = RELEASE_PERIODS; // one byte: no need to block the interrupt
 }
 
 // Called from the control interrupt only.
@@ -266,15 +281,32 @@ void balanceCar()
     encoder_right_pulse_num_speed = 0;
     speed_filter = speed_filter_old * 0.7 + car_speed * 0.3;
     speed_filter_old = speed_filter;
-    car_speed_integeral += speed_filter;
-    car_speed_integeral += -setting_car_speed;
+    double speed_error = speed_filter - setting_car_speed;
+    car_speed_integeral += speed_error;
     car_speed_integeral = constrain(car_speed_integeral, -3000, 3000);
+    if (release_periods > 0)
+    {
+      release_periods--;
+      car_speed_integeral *= 0.8;
+    }
     speed_control_output = -kp_speed * speed_filter - ki_speed * car_speed_integeral;
+    if (abs(speed_control_output) > SPEED_OUTPUT_MAX)
+    {
+      speed_control_output = constrain(speed_control_output, -SPEED_OUTPUT_MAX, SPEED_OUTPUT_MAX);
+      if (speed_error * car_speed_integeral > 0) // do not accumulate what cannot be used
+      {
+        car_speed_integeral -= speed_error;
+      }
+    }
     rotation_control_output = setting_turn_speed + kd_turn * kalmanfilter.Gyro_z;
   }
 
-  pwm_left = balance_control_output - speed_control_output - rotation_control_output;
-  pwm_right = balance_control_output - speed_control_output + rotation_control_output;
+  // Balance comes first: turning only gets the power that is left.
+  double upright_output = balance_control_output - speed_control_output;
+  double spare = max(255 - abs(upright_output), 0);
+  double rotation = constrain(rotation_control_output, -spare, spare);
+  pwm_left = upright_output - rotation;
+  pwm_right = upright_output + rotation;
 
   pwm_left = constrain(pwm_left, -255, 255);
   pwm_right = constrain(pwm_right, -255, 255);

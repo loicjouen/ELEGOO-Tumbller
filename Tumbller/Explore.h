@@ -31,7 +31,7 @@ const float EXPLORE_MAX_ANGLE = 200;
 const float EXPLORE_ESCAPE_ANGLE = 150;      // turn at least this much out of a trap
 const unsigned char EXPLORE_TRAP_PIVOTS = 4; // this many turns without getting anywhere is a trap
 const unsigned long EXPLORE_PLAN_TIME = 3000; // ms
-const unsigned long EXPLORE_BACK_TIME = 1500; // at most
+const unsigned long EXPLORE_BACK_TIME = 2500; // at most
 const float EXPLORE_BACK_DISTANCE = 250;     // encoder pulses, roughly 8 cm
 const unsigned long EXPLORE_TURN_TIMEOUT = 4000;
 const unsigned long EXPLORE_BLOCKED_TIME = 900; // turning without the gyro moving
@@ -39,6 +39,10 @@ const unsigned long EXPLORE_BLOCKED_TIME = 900; // turning without the gyro movi
 const unsigned long EXPLORE_LAUNCH_TIME = 1600;
 const unsigned long EXPLORE_STUCK_TIME = 700;  // stopped after having moved
 const float EXPLORE_MOVING = 5;                // wheel speed
+// Leaning forward while the wheels stand still: pushing against something that
+// the distance sensors do not see.
+const float EXPLORE_PUSH_ANGLE = 4.5;
+const unsigned long EXPLORE_PUSH_TIME = 200;
 const unsigned long EXPLORE_SENSOR_TIME = 500;
 
 // Map of visited places: 16 x 16 cells that wrap around. The size of a cell is
@@ -62,6 +66,7 @@ unsigned long explore_state_time = 0;
 unsigned long explore_sample_time = 0;
 unsigned long explore_moving_time = 0;
 unsigned long explore_plan_time = 0;
+unsigned long explore_free_time = 0; // last time the car was not pushing
 bool explore_launched = false;   // the car has started to move in this state
 float explore_state_distance = 0; // odometer when the current state began
 float explore_heading = 0;       // heading when the current state began
@@ -88,6 +93,11 @@ void exploreEnter(EXPLORE_STATE state)
   explore_state_time = millis();
   explore_heading = carHeading();
   explore_moving_time = millis();
+  explore_free_time = millis();
+  if (state == EXPLORE_BACK)
+  {
+    releasePush();
+  }
   explore_launched = false;
   explore_state_distance = carDistance();
 }
@@ -222,9 +232,14 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
     explore_moving_time = millis();
   }
   bool stuck = millis() - explore_moving_time > (explore_launched ? EXPLORE_STUCK_TIME : EXPLORE_LAUNCH_TIME);
+  if (moving || carAngle() < EXPLORE_PUSH_ANGLE)
+  {
+    explore_free_time = millis();
+  }
+  bool pushing = millis() - explore_free_time > EXPLORE_PUSH_TIME;
   bool touching = left_near && right_near && !explore_echo;
 
-  if (touching || stuck || explore_last_distance < EXPLORE_TOO_CLOSE)
+  if (touching || stuck || pushing || explore_last_distance < EXPLORE_TOO_CLOSE)
   {
     exploreEnter(EXPLORE_BACK);
     return;
