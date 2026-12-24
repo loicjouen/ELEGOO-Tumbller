@@ -25,3 +25,6 @@ volatile bool battery_lockout = false;
 // Set by the control interrupt after a fall, a sensor failure or a wheel runaway.
 // While it is set the motors stay off, whatever the current mode asks for.
 volatile bool safety_stop = false;
+
+// Last battery measurement, in volts.
+float battery_voltage = 0;

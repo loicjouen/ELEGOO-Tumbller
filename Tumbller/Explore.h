@@ -1,27 +1,50 @@
-// Exploration mode: wander around without stopping to think. The car bends its
-// path away from obstacles while driving, and only turns on the spot when it is
-// blocked, until the way ahead is open again.
+// Exploration mode: wander around without stopping to think, using every sensor.
+//   ultrasonic   distance ahead, and how fast it shrinks, to brake in advance
+//   infrared     which side is blocked, and keeping to the middle of a passage
+//   gyro         straight lines, and noticing that a turn is blocked
+//   encoders     noticing that the car is stuck, and a small map of visited places
+//   battery      lower top speed when it gets weak
 // There is no sensor for the edge of a table or a staircase, nor behind the car.
 
 const float EXPLORE_CLEAR = 150;             // cm, further away makes no difference
-const float EXPLORE_SLOW = 90;               // start slowing down and bending the path
+const float EXPLORE_NO_ECHO = 400;           // the sensor returns about 805 cm without an echo
+const float EXPLORE_SLOW = 110;              // start slowing down and bending the path
 const float EXPLORE_OPEN = 60;               // open enough to leave after turning
 const float EXPLORE_TURN = 30;               // turn on the spot
 const float EXPLORE_TOO_CLOSE = 12;          // back up first
+const float EXPLORE_LOOKAHEAD = 5;           // measurements (50 ms each) to predict the distance
 const float EXPLORE_NEAR = 1.5;              // infrared level of a close obstacle
-const int EXPLORE_MAX_SPEED = 45;
+const int EXPLORE_MAX_SPEED = 55;
+const int EXPLORE_WEAK_SPEED = 40;           // top speed below EXPLORE_WEAK_BATTERY
+const float EXPLORE_WEAK_BATTERY = 7.4;      // volts
 const int EXPLORE_MIN_SPEED = 18;
 const int EXPLORE_BACK_SPEED = -25;
 const int EXPLORE_TURN_SPEED = 60;
 const int EXPLORE_BEND = 45;                 // strongest turn while driving
-const int EXPLORE_DRIFT = 12;                // slight random curve in open space
+const float EXPLORE_HEADING_GAIN = 1.5;      // turn speed per degree of heading error
+const int EXPLORE_HEADING_TURN = 25;
 const float EXPLORE_MIN_ANGLE = 20;          // degrees
+const float EXPLORE_EXTRA_ANGLE = 140;       // keep looking for a less visited way out at most this far
+const float EXPLORE_VISITS_ANGLE = 25;       // accept one more visit for every such turn
 const float EXPLORE_MAX_ANGLE = 200;
-const unsigned long EXPLORE_DRIFT_TIME = 3000; // ms
+const float EXPLORE_ESCAPE_ANGLE = 150;      // turn at least this much out of a trap
+const unsigned char EXPLORE_TRAP_PIVOTS = 4; // this many turns without getting anywhere is a trap
+const unsigned long EXPLORE_PLAN_TIME = 3000; // ms
 const unsigned long EXPLORE_BACK_TIME = 500;
 const unsigned long EXPLORE_TURN_TIMEOUT = 4000;
-const unsigned long EXPLORE_STUCK_TIME = 800;
+const unsigned long EXPLORE_BLOCKED_TIME = 900; // turning without the gyro moving
+const unsigned long EXPLORE_STUCK_TIME = 600;
 const unsigned long EXPLORE_SENSOR_TIME = 500;
+
+// Map of visited places: 16 x 16 cells that wrap around. The size of a cell is
+// approximate, which only changes the scale of the map.
+const unsigned char MAP_SIZE = 16;
+const float MAP_CELL = 1200; // encoder pulses, roughly 40 cm
+unsigned char explore_map[MAP_SIZE][MAP_SIZE];
+unsigned int explore_cell = 0xFFFF;
+float explore_x = 0; // in cells
+float explore_y = 0;
+float explore_odometer = 0;
 
 enum EXPLORE_STATE
 {
@@ -33,12 +56,24 @@ enum EXPLORE_STATE
 unsigned long explore_state_time = 0;
 unsigned long explore_sample_time = 0;
 unsigned long explore_moving_time = 0;
-unsigned long explore_drift_time = 0;
-float explore_heading = 0;          // heading when the current state began
+unsigned long explore_plan_time = 0;
+float explore_heading = 0;       // heading when the current state began
+float explore_goal = 0;          // heading to follow in open space
 float explore_last_distance = 0;
-float explore_distance = 0;         // smaller of the last two measurements
-int explore_drift = 0;
-int explore_side = 1;               // side used to get around the current obstacle: 1 left, -1 right
+float explore_distance = 0;      // predicted distance ahead
+float explore_approach = 0;      // cm per measurement
+bool explore_echo = false;
+float explore_pivot_start = 0;   // odometer at the last way out
+unsigned char explore_pivots = 0;
+bool explore_encounter = false;  // an obstacle is in range
+int explore_side = 1;            // side used to get around an obstacle: 1 left, -1 right
+char gyro_side = 0;              // sign of the gyro for a left turn, learnt from the first turns
+
+// Heading in degrees, positive on the left. Meaningless until gyro_side is known.
+float exploreHeading()
+{
+  return carHeading() * gyro_side;
+}
 
 void exploreEnter(EXPLORE_STATE state)
 {
@@ -48,61 +83,187 @@ void exploreEnter(EXPLORE_STATE state)
   explore_moving_time = millis();
 }
 
+void exploreClearMap()
+{
+  memset(explore_map, 0, sizeof(explore_map));
+  explore_x = 0;
+  explore_y = 0;
+  explore_cell = 0xFFFF;
+  explore_odometer = carDistance();
+}
+
+unsigned char *exploreCell(float x, float y)
+{
+  return &explore_map[(int)floor(y) & (MAP_SIZE - 1)][(int)floor(x) & (MAP_SIZE - 1)];
+}
+
+void exploreMark(unsigned char *cell, unsigned char amount)
+{
+  *cell = min(*cell + amount, 200);
+}
+
+// Follow the position of the car and count the visits of each cell.
+void exploreTrack()
+{
+  float distance = carDistance() - explore_odometer;
+  if (abs(distance) < 100)
+  {
+    return;
+  }
+  explore_odometer += distance;
+  float heading = exploreHeading() * DEG_TO_RAD;
+  explore_x += distance / MAP_CELL * cos(heading);
+  explore_y += distance / MAP_CELL * sin(heading);
+  unsigned char *cell = exploreCell(explore_x, explore_y);
+  unsigned int index = cell - &explore_map[0][0];
+  if (index != explore_cell)
+  {
+    explore_cell = index;
+    exploreMark(cell, 2);
+  }
+}
+
+// How often the area in a direction (degrees, relative to the car) has been visited.
+int exploreVisits(float direction)
+{
+  float heading = (exploreHeading() + direction) * DEG_TO_RAD;
+  float dx = cos(heading), dy = sin(heading);
+  return 2 * *exploreCell(explore_x + dx * 1.2, explore_y + dy * 1.2) + *exploreCell(explore_x + dx * 2.4, explore_y + dy * 2.4);
+}
+
+// Prefer the side that has been visited less.
+void exploreChooseSide()
+{
+  int left = exploreVisits(50) + exploreVisits(100);
+  int right = exploreVisits(-50) + exploreVisits(-100);
+  if (gyro_side == 0 || left == right)
+  {
+    explore_side = random(2) ? 1 : -1;
+  }
+  else
+  {
+    explore_side = left < right ? 1 : -1;
+  }
+}
+
 void exploreStart()
 {
   auto_speed = 0;
   auto_turn = 0;
-  explore_drift = 0;
   explore_last_distance = EXPLORE_CLEAR;
   explore_distance = EXPLORE_SLOW;
+  explore_approach = 0;
+  explore_echo = false;
+  explore_encounter = false;
+  explore_pivots = 0;
   explore_sample_time = millis();
-  explore_drift_time = millis();
+  explore_plan_time = millis();
+  explore_goal = exploreHeading();
+  exploreClearMap();
   exploreEnter(EXPLORE_DRIVE);
 }
 
-void exploreDrive(bool new_distance, bool blocked)
+void exploreNewDistance()
+{
+  // Without an echo there is nothing in range, or something touches the sensor.
+  // The infrared sensors tell the two apart.
+  explore_echo = distance_value < EXPLORE_NO_ECHO;
+  float distance = min(distance_value, EXPLORE_CLEAR);
+  float approach = explore_last_distance - distance;
+  if (abs(approach) > 30) // another object, not a movement
+  {
+    approach = 0;
+  }
+  explore_approach = explore_approach * 0.6 + approach * 0.4;
+  explore_distance = min(distance, explore_last_distance);
+  if (explore_approach > 0)
+  {
+    explore_distance = max(explore_distance - explore_approach * EXPLORE_LOOKAHEAD, 0);
+  }
+  explore_last_distance = distance;
+}
+
+void explorePivot()
+{
+  if (gyro_side != 0)
+  {
+    // Remember the obstacle, so that the car does not come back to it too soon.
+    float heading = exploreHeading() * DEG_TO_RAD;
+    exploreMark(exploreCell(explore_x + cos(heading), explore_y + sin(heading)), 1);
+  }
+  if (abs(carDistance() - explore_pivot_start) > MAP_CELL)
+  {
+    explore_pivots = 0;
+  }
+  explore_pivots++;
+  explore_pivot_start = carDistance();
+  auto_speed = 0;
+  exploreEnter(EXPLORE_PIVOT);
+}
+
+void exploreDrive(bool new_distance, bool left_near, bool right_near)
 {
   if (auto_speed < EXPLORE_MIN_SPEED || wheelSpeed() > auto_speed * 0.3)
   {
     explore_moving_time = millis();
   }
   bool stuck = millis() - explore_moving_time > EXPLORE_STUCK_TIME;
+  bool touching = left_near && right_near && !explore_echo;
 
-  if (blocked || stuck || explore_distance < EXPLORE_TOO_CLOSE)
+  if (touching || stuck || explore_last_distance < EXPLORE_TOO_CLOSE)
   {
     exploreEnter(EXPLORE_BACK);
     return;
   }
   if (explore_distance < EXPLORE_TURN)
   {
-    auto_speed = 0;
-    exploreEnter(EXPLORE_PIVOT);
+    explorePivot();
     return;
   }
 
-  int target = EXPLORE_MAX_SPEED;
+  int target = battery_voltage < EXPLORE_WEAK_BATTERY ? EXPLORE_WEAK_SPEED : EXPLORE_MAX_SPEED;
   if (explore_distance < EXPLORE_SLOW)
   {
+    if (!explore_encounter)
+    {
+      explore_encounter = true;
+      if (left_near == right_near) // otherwise the infrared sensors have already decided
+      {
+        exploreChooseSide();
+      }
+    }
     // 0 when the obstacle comes into range, 1 when it is time to turn on the spot
     float closeness = (EXPLORE_SLOW - explore_distance) / (EXPLORE_SLOW - EXPLORE_TURN);
-    target -= closeness * (EXPLORE_MAX_SPEED - EXPLORE_MIN_SPEED);
+    target -= closeness * (target - EXPLORE_MIN_SPEED);
     auto_turn = explore_side * closeness * EXPLORE_BEND;
+    explore_goal = exploreHeading();
+    explore_plan_time = millis();
   }
   else
   {
-    // Open space: the side for the next obstacle follows the current curve.
-    if (millis() - explore_drift_time > EXPLORE_DRIFT_TIME)
+    explore_encounter = false;
+    if (millis() - explore_plan_time > EXPLORE_PLAN_TIME)
     {
-      explore_drift_time = millis();
-      explore_drift = random(-EXPLORE_DRIFT, EXPLORE_DRIFT + 1);
-      explore_side = explore_drift >= 0 ? 1 : -1;
+      // Open space: keep straight, or lean towards a side that is less visited than ahead.
+      explore_plan_time = millis();
+      exploreChooseSide();
+      explore_goal = exploreHeading();
+      if (exploreVisits(explore_side * 50) < exploreVisits(0))
+      {
+        explore_goal += explore_side * random(20, 50);
+      }
     }
-    auto_turn = explore_drift;
+    // Before the first turn the sign of the gyro is unknown: just drive.
+    float correction = (explore_goal - exploreHeading()) * EXPLORE_HEADING_GAIN;
+    auto_turn = constrain(correction, -EXPLORE_HEADING_TURN, EXPLORE_HEADING_TURN);
   }
-  if (left_level > EXPLORE_NEAR || right_level > EXPLORE_NEAR) // seen on one side only
+  if (left_near || right_near)
   {
+    // One side: steer away from it. Both sides: a narrow passage, stay in the middle.
     target = min(target, 25);
-    auto_turn = explore_side * EXPLORE_BEND;
+    float away = (right_level - left_level) * 15;
+    auto_turn = constrain(away, -EXPLORE_BEND, EXPLORE_BEND);
+    explore_goal = exploreHeading();
   }
   if (new_distance)
   {
@@ -123,11 +284,7 @@ void exploreMode()
   {
     distance_updated = false;
     explore_sample_time = millis();
-    // About 805 cm means "no echo": nothing in range, or something touching the
-    // sensor. The infrared sensors tell the two apart.
-    float distance = min(distance_value, EXPLORE_CLEAR);
-    explore_distance = min(distance, explore_last_distance);
-    explore_last_distance = distance;
+    exploreNewDistance();
   }
   if (millis() - explore_sample_time > EXPLORE_SENSOR_TIME) // never drive without the sensor
   {
@@ -138,11 +295,11 @@ void exploreMode()
     rgb.brightYellowColor();
     return;
   }
+  exploreTrack();
 
   unsigned long elapsed = millis() - explore_state_time;
   bool left_near = left_level > EXPLORE_NEAR;
   bool right_near = right_level > EXPLORE_NEAR;
-  // Angle turned since the state began, whatever the sign convention of the gyro.
   float turned = abs(carHeading() - explore_heading);
 
   // Go around on the side where the infrared sensors see nothing. The side is
@@ -155,29 +312,59 @@ void exploreMode()
   switch (explore_state)
   {
   case EXPLORE_DRIVE:
-    exploreDrive(new_distance, left_near && right_near);
+    exploreDrive(new_distance, left_near, right_near);
     break;
+
   case EXPLORE_BACK:
     auto_speed = EXPLORE_BACK_SPEED;
     auto_turn = 0;
     if (elapsed > EXPLORE_BACK_TIME)
     {
-      auto_speed = 0;
-      exploreEnter(EXPLORE_PIVOT);
+      explorePivot();
     }
     break;
+
   case EXPLORE_PIVOT:
+  {
     auto_speed = 0;
     auto_turn = explore_side * EXPLORE_TURN_SPEED;
-    if (turned >= EXPLORE_MIN_ANGLE && explore_distance >= EXPLORE_OPEN && !left_near && !right_near)
+    if (gyro_side == 0 && turned > 15)
     {
-      exploreEnter(EXPLORE_DRIVE); // open: leave at once
+      gyro_side = (carHeading() > explore_heading) == (explore_side > 0) ? 1 : -1;
+      exploreClearMap(); // the map was drawn without a heading
     }
-    else if (turned >= EXPLORE_MAX_ANGLE || elapsed > EXPLORE_TURN_TIMEOUT)
+    bool trapped = explore_pivots >= EXPLORE_TRAP_PIVOTS;
+    float min_angle = trapped ? EXPLORE_ESCAPE_ANGLE : EXPLORE_MIN_ANGLE;
+    bool open = explore_last_distance >= EXPLORE_OPEN && explore_distance >= EXPLORE_OPEN && !left_near && !right_near;
+    if (new_distance && turned >= min_angle && open)
+    {
+      // Leave towards a place that has not been visited much, and get less
+      // demanding while turning.
+      float extra = turned - min_angle;
+      if (exploreVisits(0) <= 2 + extra / EXPLORE_VISITS_ANGLE || extra >= EXPLORE_EXTRA_ANGLE)
+      {
+        if (trapped)
+        {
+          explore_pivots = 0;
+        }
+        explore_goal = exploreHeading();
+        explore_plan_time = millis();
+        exploreChooseSide();
+        exploreEnter(EXPLORE_DRIVE);
+        break;
+      }
+    }
+    if (elapsed > EXPLORE_BLOCKED_TIME && turned < 8) // something holds the car: try the other way
+    {
+      explore_side = -explore_side;
+      exploreEnter(EXPLORE_BACK);
+    }
+    else if (turned >= EXPLORE_MAX_ANGLE + (trapped ? 100 : 0) || elapsed > EXPLORE_TURN_TIMEOUT)
     {
       exploreEnter(EXPLORE_BACK); // no way out from here: make room and try again
     }
     break;
+  }
   }
 
   if (auto_speed < 0)

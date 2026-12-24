@@ -40,10 +40,18 @@ Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_..
 
 | Appuis sur le bouton | Touche Bluetooth | Mode |
 |---|---|---|
-| 1 | `2` | Exploration : se promène, contourne les obstacles en roulant et pivote seulement quand il est bloqué (pas encore testé sur le robot) |
+| 1 | `2` | Exploration : se promène, contourne les obstacles en roulant et préfère les endroits peu visités (pas encore testé sur le robot) |
 | 2 | `0` | Distance constante : reste à environ 20 cm de la main et se tourne vers elle |
 | 3 | `s` | Équilibre sur place |
 | – | `f` `b` `l` `i` | Avancer, reculer, gauche, droite |
+
+### Capteurs utilisés par l'exploration
+
+- **Ultrason** : distance devant, et vitesse d'approche pour freiner à l'avance.
+- **Infrarouges** : côté bloqué, et centrage dans un passage étroit.
+- **Gyroscope** : lignes droites, angle des pivots et pivot bloqué.
+- **Encodeurs** : robot coincé, et carte de 16 x 16 cases des endroits visités.
+- **Batterie** : vitesse réduite sous 7,4 V.
 
 ## Installation
 

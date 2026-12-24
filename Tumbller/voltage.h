@@ -51,6 +51,7 @@ void voltageMeasure() //测量电压
       digitalWrite(STBY_PIN, LOW);
       return; // no low battery warning: there is no battery to charge
     }
+    battery_voltage = voltage;
     if (usb_only && voltage >= LOW_VOLTAGE) // battery switched on
     {
       usb_only = false;

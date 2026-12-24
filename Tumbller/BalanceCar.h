@@ -38,6 +38,7 @@ int setting_turn_speed = 0;
 double pwm_left = 0;
 double pwm_right = 0;
 volatile float kalmanfilter_angle;
+volatile float car_distance = 0;
 volatile float car_heading = 0; // degrees, only meaningful as a difference over a few seconds
 
 // Number of consecutive failed MPU6050 reads (5 ms each) before the motors are cut.
@@ -64,6 +65,17 @@ float carHeading()
     heading = car_heading;
   }
   return heading;
+}
+
+// Distance driven, in encoder pulses (average of both wheels, negative backwards).
+float carDistance()
+{
+  float distance;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
+  {
+    distance = car_distance;
+  }
+  return distance;
 }
 
 // Measured speed, in the same unit as setting_car_speed.
@@ -249,6 +261,7 @@ void balanceCar()
   {
     speed_control_period_count = 0;
     double car_speed = (encoder_left_pulse_num_speed + encoder_right_pulse_num_speed) * 0.5;
+    car_distance += car_speed;
     encoder_left_pulse_num_speed = 0;
     encoder_right_pulse_num_speed = 0;
     speed_filter = speed_filter_old * 0.7 + car_speed * 0.3;
