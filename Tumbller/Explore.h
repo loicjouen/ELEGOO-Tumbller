@@ -242,7 +242,7 @@ void exploreNewDistance()
   explore_last_distance = distance;
 }
 
-void explorePivot()
+void exploreStartTurn()
 {
   if (gyro_side != 0)
   {
@@ -269,7 +269,8 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
   if (new_distance)
   {
     float speed = max(wheelSpeed(), 0); // still rolling backwards after backing up is not an impact
-    impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT && auto_speed >= EXPLORE_MIN_SPEED && !settling && !carpet;
+    impact = explore_speeds[EXPLORE_IMPACT_SAMPLES - 1] - speed >= EXPLORE_IMPACT &&
+             auto_speed >= EXPLORE_MIN_SPEED && !settling && !carpet;
     memmove(explore_speeds + 1, explore_speeds, sizeof(explore_speeds) - sizeof(explore_speeds[0]));
     explore_speeds[0] = speed;
   }
@@ -282,7 +283,12 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
   {
     explore_moving_time = millis();
   }
-  bool stuck = millis() - explore_moving_time > (explore_launched ? (carpet ? EXPLORE_CARPET_TIME : EXPLORE_STUCK_TIME) : EXPLORE_LAUNCH_TIME);
+  unsigned long patience = EXPLORE_LAUNCH_TIME;
+  if (explore_launched)
+  {
+    patience = carpet ? EXPLORE_CARPET_TIME : EXPLORE_STUCK_TIME;
+  }
+  bool stuck = millis() - explore_moving_time > patience;
   if (moving || carAngle() < (carpet ? EXPLORE_CARPET_ANGLE : EXPLORE_PUSH_ANGLE) || wheelSpeed() < EXPLORE_ROLLING_BACK)
   {
     explore_free_time = millis();
@@ -297,7 +303,7 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
   }
   if (explore_distance < EXPLORE_TURN)
   {
-    explorePivot();
+    exploreStartTurn();
     return;
   }
 
@@ -351,6 +357,80 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
   }
 }
 
+// Turn on the spot until there is a way out.
+void exploreTurn(bool new_distance, bool left_near, bool right_near, float turned, unsigned long elapsed)
+{
+  // Brake: with 0 the car would roll on for almost twice as far.
+  float rolling = wheelSpeed();
+  auto_speed = rolling > EXPLORE_BRAKE_SPEED ? -rolling * EXPLORE_BRAKE_GAIN : 0;
+  if (explore_after_back && explore_turn_best == 0 && rolling < EXPLORE_ROLLING_BACK && elapsed < EXPLORE_BRAKING_TIME)
+  {
+    // Still rolling backwards: a wheel that catches something while turning
+    // throws the car over. Stop first, then turn.
+    auto_turn = 0;
+    explore_heading = carHeading();
+    explore_turn_time = millis();
+    explore_free_time = millis();
+    return;
+  }
+  auto_turn = explore_side * EXPLORE_TURN_SPEED;
+  float progress = (carHeading() - explore_heading) * gyro_side * explore_side; // 0 while gyro_side is unknown
+  if (progress > explore_turn_best + 2)
+  {
+    explore_turn_best = progress;
+    explore_turn_time = millis();
+  }
+  bool snagged = explore_turn_best > 10 &&
+                 (progress < explore_turn_best - EXPLORE_SNAG_ANGLE || millis() - explore_turn_time > EXPLORE_SNAG_TIME);
+  if (gyro_side == 0 && turned > 15)
+  {
+    gyro_side = (carHeading() > explore_heading) == (explore_side > 0) ? 1 : -1;
+    exploreClearMap(); // the map was drawn without a heading
+  }
+  bool trapped = explore_pivots >= EXPLORE_TRAP_PIVOTS;
+  bool sure = explore_no_way_out || (trapped && explore_last_distance >= EXPLORE_WIDE);
+  float min_angle = trapped && !sure ? EXPLORE_ESCAPE_ANGLE : EXPLORE_MIN_ANGLE;
+  bool open = explore_last_distance >= EXPLORE_OPEN && explore_distance >= EXPLORE_OPEN && !left_near && !right_near;
+  if (new_distance && turned >= min_angle && open)
+  {
+    // Leave towards a place that has not been visited much, and get less
+    // demanding while turning.
+    float extra = turned - min_angle;
+    if (sure || exploreVisits(0) <= 2 + extra / EXPLORE_VISITS_ANGLE || extra >= EXPLORE_EXTRA_ANGLE)
+    {
+      if (trapped)
+      {
+        explore_pivots = 0;
+      }
+      explore_no_way_out = false;
+      explore_goal = exploreHeading();
+      explore_plan_time = millis();
+      exploreChooseSide();
+      exploreEnter(EXPLORE_DRIVE);
+      return;
+    }
+  }
+  if (carAngle() < EXPLORE_PIVOT_PUSH_ANGLE || rolling < EXPLORE_ROLLING_BACK || (explore_after_back && elapsed < EXPLORE_SETTLE_TIME))
+  {
+    explore_free_time = millis();
+  }
+  if (snagged || millis() - explore_free_time > EXPLORE_PUSH_TIME) // turning against something
+  {
+    exploreEnter(EXPLORE_BACK);
+  }
+  else if (elapsed > EXPLORE_BLOCKED_TIME + (explore_after_back ? EXPLORE_BRAKING_TIME : 0) && turned < 8)
+  {
+    // Something holds the car: try the other way.
+    explore_side = -explore_side;
+    exploreEnter(EXPLORE_BACK);
+  }
+  else if (turned >= EXPLORE_MAX_ANGLE + (trapped ? 100 : 0) || elapsed > (trapped ? EXPLORE_ESCAPE_TIMEOUT : EXPLORE_TURN_TIMEOUT))
+  {
+    explore_no_way_out = true;
+    exploreEnter(EXPLORE_BACK); // no way out from here: make room and try again
+  }
+}
+
 void exploreMode()
 {
   if (motion_mode == STOP || motion_mode == START)
@@ -372,7 +452,7 @@ void exploreMode()
     auto_turn = 0;
     exploreEnter(EXPLORE_DRIVE);
     motion_mode = STANDBY;
-    rgb.brightYellowColor();
+    rgb.steady(RGB::YELLOW);
     return;
   }
   exploreTrack();
@@ -405,111 +485,18 @@ void exploreMode()
     if (millis() - explore_free_time > EXPLORE_PUSH_TIME || turned > EXPLORE_BACK_YAW)
     {
       releasePush();
-      explorePivot();
+      exploreStartTurn();
     }
     else if (carDistance() < explore_state_distance - EXPLORE_BACK_DISTANCE || elapsed > EXPLORE_BACK_TIME)
     {
-      explorePivot();
+      exploreStartTurn();
     }
     break;
 
   case EXPLORE_PIVOT:
-  {
-    // Brake: with 0 the car would roll on for almost twice as far.
-    float rolling = wheelSpeed();
-    auto_speed = rolling > EXPLORE_BRAKE_SPEED ? -rolling * EXPLORE_BRAKE_GAIN : 0;
-    if (explore_after_back && explore_turn_best == 0 && rolling < EXPLORE_ROLLING_BACK && elapsed < EXPLORE_BRAKING_TIME)
-    {
-      // Still rolling backwards: a wheel that catches something while turning
-      // throws the car over. Stop first, then turn.
-      auto_turn = 0;
-      explore_heading = carHeading();
-      explore_turn_time = millis();
-      explore_free_time = millis();
-      break;
-    }
-    auto_turn = explore_side * EXPLORE_TURN_SPEED;
-    float progress = (carHeading() - explore_heading) * gyro_side * explore_side; // 0 while gyro_side is unknown
-    if (progress > explore_turn_best + 2)
-    {
-      explore_turn_best = progress;
-      explore_turn_time = millis();
-    }
-    bool snagged = explore_turn_best > 10 &&
-                   (progress < explore_turn_best - EXPLORE_SNAG_ANGLE || millis() - explore_turn_time > EXPLORE_SNAG_TIME);
-    if (gyro_side == 0 && turned > 15)
-    {
-      gyro_side = (carHeading() > explore_heading) == (explore_side > 0) ? 1 : -1;
-      exploreClearMap(); // the map was drawn without a heading
-    }
-    bool trapped = explore_pivots >= EXPLORE_TRAP_PIVOTS;
-    bool sure = explore_no_way_out || (trapped && explore_last_distance >= EXPLORE_WIDE);
-    float min_angle = trapped && !sure ? EXPLORE_ESCAPE_ANGLE : EXPLORE_MIN_ANGLE;
-    bool open = explore_last_distance >= EXPLORE_OPEN && explore_distance >= EXPLORE_OPEN && !left_near && !right_near;
-    if (new_distance && turned >= min_angle && open)
-    {
-      // Leave towards a place that has not been visited much, and get less
-      // demanding while turning.
-      float extra = turned - min_angle;
-      if (sure || exploreVisits(0) <= 2 + extra / EXPLORE_VISITS_ANGLE || extra >= EXPLORE_EXTRA_ANGLE)
-      {
-        if (trapped)
-        {
-          explore_pivots = 0;
-        }
-        explore_no_way_out = false;
-        explore_goal = exploreHeading();
-        explore_plan_time = millis();
-        exploreChooseSide();
-        exploreEnter(EXPLORE_DRIVE);
-        break;
-      }
-    }
-    if (carAngle() < EXPLORE_PIVOT_PUSH_ANGLE || rolling < EXPLORE_ROLLING_BACK || (explore_after_back && elapsed < EXPLORE_SETTLE_TIME))
-    {
-      explore_free_time = millis();
-    }
-    if (snagged || millis() - explore_free_time > EXPLORE_PUSH_TIME) // turning against something
-    {
-      exploreEnter(EXPLORE_BACK);
-    }
-    else if (elapsed > EXPLORE_BLOCKED_TIME + (explore_after_back ? EXPLORE_BRAKING_TIME : 0) && turned < 8) // something holds the car: try the other way
-    {
-      explore_side = -explore_side;
-      exploreEnter(EXPLORE_BACK);
-    }
-    else if (turned >= EXPLORE_MAX_ANGLE + (trapped ? 100 : 0) || elapsed > (trapped ? EXPLORE_ESCAPE_TIMEOUT : EXPLORE_TURN_TIMEOUT))
-    {
-      explore_no_way_out = true;
-      exploreEnter(EXPLORE_BACK); // no way out from here: make room and try again
-    }
+    exploreTurn(new_distance, left_near, right_near, turned, elapsed);
     break;
   }
-  }
 
-  if (explore_state == EXPLORE_BACK)
-  {
-    motion_mode = BACKWARD;
-    rgb.flashYellowColorback();
-  }
-  else if (auto_turn > 0)
-  {
-    motion_mode = TURNLEFT;
-    rgb.flashYellowColorLeft();
-  }
-  else if (auto_turn < 0)
-  {
-    motion_mode = TURNRIGHT;
-    rgb.flashYellowColorRight();
-  }
-  else if (auto_speed > 0)
-  {
-    motion_mode = FORWARD;
-    rgb.flashYellowColorFront();
-  }
-  else
-  {
-    motion_mode = STANDBY;
-    rgb.brightYellowColor();
-  }
+  showMotion(explore_state == EXPLORE_BACK, RGB::YELLOW);
 }

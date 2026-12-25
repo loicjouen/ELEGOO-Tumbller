@@ -5,16 +5,14 @@
 #include "BalanceCar.h"
 #include "Rgb.h"
 #include "Ultrasonic.h"
+#include "Auto.h"
+#include "KeepDistance.h"
 #include "Explore.h"
-
-const float HOLD_HEADING_GAIN = 2;       // turn speed per degree
 #include "Guard.h"
 #include "voltage.h"
 #include "Telemetry.h"
-#include "EnableInterrupt.h"
 
 unsigned long start_prev_time = 0;
-boolean carInitialize_en = true;
 
 void functionMode()
 {
@@ -25,14 +23,8 @@ void functionMode()
   }
   switch (function_mode)
   {
-  case IDLE:
-    break;
-  case IRREMOTE:
-    break;
   case EXPLORE:
     exploreMode();
-    break;
-  case BLUETOOTH:
     break;
   case KEEP_DISTANCE:
     keepDistanceMode();
@@ -45,50 +37,12 @@ void functionMode()
   }
 }
 
-// Standing still, the car used to turn slowly by itself. Keep the heading, but
-// follow when somebody turns the car by hand.
-const int HOLD_HEADING_TURN = 15;
-const float HOLD_HEADING_RANGE = 15;     // degrees: turned by hand, take the new heading
-const unsigned long HOLD_HEADING_SETTLE = 700; // ms, let the previous movement end
+// Only Bluetooth orders use these. The car can drive and turn at the same time.
+const int BLUETOOTH_SPEED = 80;
 
-int holdHeading()
-{
-  static float target = 0;
-  static unsigned long start_time = 0;
-  static unsigned long last_time = 0;
-  float heading = carHeading();
-  if (millis() - last_time > 100) // just started to stand still
-  {
-    start_time = millis();
-  }
-  last_time = millis();
-  float error = heading - target; // the raw heading decreases when turning left
-  if (millis() - start_time < HOLD_HEADING_SETTLE || abs(error) > HOLD_HEADING_RANGE)
-  {
-    target = heading;
-    return 0;
-  }
-  return constrain(error * HOLD_HEADING_GAIN, -HOLD_HEADING_TURN, HOLD_HEADING_TURN);
-}
-
+// Turn the current mode and motion into speeds for the control loop.
 void setMotionState()
 {
-  int car_speed, turn_speed;
-  switch (function_mode)
-  {
-  case BLUETOOTH:
-  case IRREMOTE:
-    car_speed = 80;
-    turn_speed = 80;
-    break;
-  default:
-    car_speed = 40;
-    turn_speed = 50;
-    break;
-  }
-  // Over Bluetooth the car can move and turn at the same time.
-  bool combine = function_mode == BLUETOOTH;
-
   // Do not carry the speed of the previous mode over to the new one.
   static FUNCTION_MODE previous_mode = IDLE;
   if (function_mode != previous_mode)
@@ -98,7 +52,7 @@ void setMotionState()
     setting_turn_speed = 0;
   }
 
-  if ((function_mode == KEEP_DISTANCE || function_mode == EXPLORE || function_mode == GUARD) && motion_mode != STOP && motion_mode != START)
+  if (isAutomatic(function_mode) && motion_mode != STOP && motion_mode != START)
   {
     setting_car_speed = auto_speed;
     setting_turn_speed = auto_turn;
@@ -109,19 +63,11 @@ void setMotionState()
   {
   case FORWARD:
   case BACKWARD:
-    setting_car_speed = motion_mode == FORWARD ? car_speed : -car_speed;
-    if (!combine)
-    {
-      setting_turn_speed = 0;
-    }
+    setting_car_speed = motion_mode == FORWARD ? BLUETOOTH_SPEED : -BLUETOOTH_SPEED;
     break;
   case TURNLEFT:
   case TURNRIGHT:
-    setting_turn_speed = motion_mode == TURNLEFT ? turn_speed : -turn_speed;
-    if (!combine)
-    {
-      setting_car_speed = 0;
-    }
+    setting_turn_speed = motion_mode == TURNLEFT ? BLUETOOTH_SPEED : -BLUETOOTH_SPEED;
     break;
   case STANDBY:
     setting_car_speed = 0;
@@ -151,7 +97,7 @@ void setMotionState()
       {
         motion_mode = STOP;
         carStop();
-        rgb.brightRedColor();
+        rgb.steady(RGB::RED);
       }
     }
     break;
@@ -173,19 +119,19 @@ void keyEventHandle()
       motion_mode = STANDBY;
       break;
     case 'f':
-      rgb.flashBlueColorFront();
+      rgb.flash(RGB::BLUE, RGB::FRONT);
       motion_mode = FORWARD;
       break;
     case 'b':
-      rgb.flashBlueColorback();
+      rgb.flash(RGB::BLUE, RGB::BACK);
       motion_mode = BACKWARD;
       break;
     case 'l':
-      rgb.flashBlueColorLeft();
+      rgb.flash(RGB::BLUE, RGB::LEFT);
       motion_mode = TURNLEFT;
       break;
     case 'i':
-      rgb.flashBlueColorRight();
+      rgb.flash(RGB::BLUE, RGB::RIGHT);
       motion_mode = TURNRIGHT;
       break;
     case '2':
@@ -204,7 +150,7 @@ void keyEventHandle()
       }
       carStop();
       start_prev_time = millis();
-      rgb.brightRedColor();
+      rgb.steady(RGB::RED);
       break;
     case '5':
       if (motion_mode != STOP) // already balancing: START would suspend the fall detection
@@ -213,7 +159,7 @@ void keyEventHandle()
       }
       if (carAngle() < balance_angle_min) // lying on the side it cannot get up from
       {
-        rgb.brightRedColor();
+        rgb.steady(RGB::RED);
       }
       else if (!battery_lockout && millis() - start_prev_time > 500)
       {
@@ -229,11 +175,11 @@ void keyEventHandle()
       rgb.changeBrightness(50);
       break;
     case '7':
-      rgb.brightRedColor();
+      rgb.steady(RGB::RED);
       rgb.changeBrightness(rgb.brightness - 25);
       break;
     case '8':
-      rgb.brightRedColor();
+      rgb.steady(RGB::RED);
       rgb.changeBrightness(rgb.brightness + 25);
       break;
     case '9':
@@ -246,10 +192,6 @@ void keyEventHandle()
     case '3':
       function_mode = GUARD;
       guardStart();
-      break;
-    case '*':
-      break;
-    case '#':
       break;
     default:
       break;
@@ -275,6 +217,7 @@ void setup()
   paintStack();
   carInitialize();
 }
+
 void loop()
 {
   getKeyValue();

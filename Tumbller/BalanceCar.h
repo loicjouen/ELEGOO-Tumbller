@@ -10,20 +10,15 @@
 MPU6050 mpu;
 KalmanFilter kalmanfilter;
 
-//Setting PID parameters
-
-double kp_balance = 55, kd_balance = 0.75;
-double kp_speed = 10, ki_speed = 0.26;
-double kp_turn = 2.5, kd_turn = 0.5;
-
-//Setting MPU6050 calibration parameters
-double angle_zero = 0;            //x axle angle calibration
-double angular_velocity_zero = 0; //x axle angular velocity calibration
+// PID settings
+const double kp_balance = 55, kd_balance = 0.75;
+const double kp_speed = 10, ki_speed = 0.26;
+const double kd_turn = 0.5;
 
 volatile unsigned long encoder_count_right_a = 0;
 volatile unsigned long encoder_count_left_a = 0;
 int16_t ax, ay, az, gx, gy, gz;
-float dt = 0.005, Q_angle = 0.001, Q_gyro = 0.005, R_angle = 0.5, C_0 = 1;
+const float dt = 0.005, Q_angle = 0.001, Q_gyro = 0.005, R_angle = 0.5, C_0 = 1;
 
 int encoder_left_pulse_num_speed = 0;
 int encoder_right_pulse_num_speed = 0;
@@ -88,8 +83,10 @@ float wheelSpeed()
   }
   return speed;
 }
-char balance_angle_min = -22;
-char balance_angle_max = 22;
+
+// Beyond these angles (degrees) the car has fallen.
+const char balance_angle_min = -22;
+const char balance_angle_max = 22;
 
 // The control interrupt runs every 5 ms, so 200 ticks are 1 s.
 const float RESTART_ANGLE = 15;            // the car must be held closer to vertical than this...
@@ -282,9 +279,9 @@ void balanceCar()
   kalmanfilter.Angle(ay, az, gx, gz, dt, Q_angle, Q_gyro, R_angle, C_0);
   kalmanfilter_angle = kalmanfilter.angle;
   car_heading += kalmanfilter.Gyro_z * dt;
-  double balance_control_output = kp_balance * (kalmanfilter_angle - angle_zero) + kd_balance * (kalmanfilter.Gyro_x - angular_velocity_zero);
+  double balance_control_output = kp_balance * kalmanfilter_angle + kd_balance * kalmanfilter.Gyro_x;
 
-  speed_control_period_count++; 
+  speed_control_period_count++;
   if (speed_control_period_count >= 8)
   {
     speed_control_period_count = 0;

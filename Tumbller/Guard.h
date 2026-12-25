@@ -105,7 +105,7 @@ void guardMode()
   switch (guard_state)
   {
   case GUARD_LEARN:
-    rgb.flashBlueColorFront();
+    rgb.flash(RGB::BLUE, RGB::FRONT);
     if (elapsed < guard_delay)
     {
       guard_home = carHeading();
@@ -131,7 +131,7 @@ void guardMode()
     break;
 
   case GUARD_WATCH:
-    rgb.brightBlueColor();
+    rgb.steady(RGB::BLUE);
     auto_turn = constrain(home_turn, -GUARD_HOLD_TURN, GUARD_HOLD_TURN);
     if (abs(away) > GUARD_MOVED_ANGLE)
     {
@@ -155,7 +155,7 @@ void guardMode()
 
   case GUARD_ALARM:
   {
-    rgb.flashRedColor();
+    rgb.flash(RGB::RED);
     if (seen)
     {
       guard_seen_time = millis();
@@ -179,7 +179,7 @@ void guardMode()
   }
 
   case GUARD_RETURN:
-    rgb.flashBlueColorFront();
+    rgb.flash(RGB::BLUE, RGB::FRONT);
     auto_turn = home_turn;
     if (abs(away) < 4 || elapsed > GUARD_RETURN_TIME)
     {

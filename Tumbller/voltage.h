@@ -1,4 +1,4 @@
-int low_voltage_flag = 1;
+bool low_voltage_flag = true;
 unsigned long vol_measure_time = 0;
 // A motor surge can pull the voltage down briefly: require several low readings in a row.
 const unsigned char LOW_VOLTAGE_READINGS = 3;
@@ -8,6 +8,7 @@ unsigned char low_voltage_count = 0;
 // motors through the regulator of the Nano. The two-cell battery never gets this low.
 const double USB_ONLY_VOLTAGE = 5.5;
 const double LOW_VOLTAGE = 7.0;
+const double GOOD_VOLTAGE = 7.8;
 bool usb_only = false; // battery missing or switched off
 
 double readVoltage()
@@ -28,12 +29,13 @@ void voltageInit()
   usb_only = voltage < USB_ONLY_VOLTAGE;
   battery_lockout = voltage < LOW_VOLTAGE;
 }
-void voltageMeasure() //测量电压
+
+void voltageMeasure()
 {
-  if (millis() - vol_measure_time > 1000) //每1000毫秒测量一次
+  if (millis() - vol_measure_time > 1000)
   {
     vol_measure_time = millis();
-    double voltage = readVoltage(); //读取电压值
+    double voltage = readVoltage();
     if (voltage < USB_ONLY_VOLTAGE)
     {
       delay(5); // ignore a very short dip
@@ -58,20 +60,20 @@ void voltageMeasure() //测量电压
       low_voltage_count = 0;
       battery_lockout = false;
     }
-    if (voltage > 7.8)                                                                //电池供电
+    if (voltage > GOOD_VOLTAGE)
     {
       low_voltage_count = 0;
       battery_lockout = false;
-      if (low_voltage_flag == 1)
+      if (low_voltage_flag)
       {
         rgb.lightOff();
-        digitalWrite(STBY_PIN,HIGH);
+        digitalWrite(STBY_PIN, HIGH);
       }
-      low_voltage_flag = 0; //满电压标志
+      low_voltage_flag = false;
     }
     else
     {
-      if (voltage < LOW_VOLTAGE) //The battery is low in power and needs to be charged.
+      if (voltage < LOW_VOLTAGE) // the battery needs to be charged
       {
         if (low_voltage_count < LOW_VOLTAGE_READINGS)
         {
@@ -81,19 +83,18 @@ void voltageMeasure() //测量电压
         {
           battery_lockout = true; // cleared above 7.8 V
           motion_mode = STOP;
-          digitalWrite(STBY_PIN,LOW);
+          digitalWrite(STBY_PIN, LOW);
         }
       }
       else
       {
         low_voltage_count = 0;
       }
-      //待机,停止,自动启动, 启动模式
       if (motion_mode == STANDBY || motion_mode == STOP || motion_mode == START)
       {
-        rgb.flashRedColor();
+        rgb.flash(RGB::RED);
       }
-      low_voltage_flag = 1; //低电压标志
+      low_voltage_flag = true;
     }
   }
 }

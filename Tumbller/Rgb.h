@@ -33,7 +33,8 @@ public:
       led_rgb_old[i] = flash ? 0 : led_rgb_new[i];
     }
   }
-  void blink(unsigned long delay_time) //灯光闪烁
+  // Call from loop(): shows the colours, alternating every delay_time ms.
+  void blink(unsigned long delay_time)
   {
     if ((millis() - previous_millis < delay_time) && (delay_flag == 0))
     {
@@ -66,23 +67,8 @@ public:
     show();
   }
   void lightOff() { setLights(ALL, 0, false); }
-  void brightRedColor() { setLights(ALL, RED, false); }
-  void flashRedColor() { setLights(ALL, RED, true); }
-  void brightBlueColor() { setLights(ALL, BLUE, false); }
-  void flashBlueColorFront() { setLights(FRONT, BLUE, true); }
-  void flashBlueColorback() { setLights(BACK, BLUE, true); }
-  void flashBlueColorLeft() { setLights(LEFT, BLUE, true); }
-  void flashBlueColorRight() { setLights(RIGHT, BLUE, true); }
-  void brightYellowColor() { setLights(ALL, YELLOW, false); }
-  void flashYellowColorFront() { setLights(FRONT, YELLOW, true); }
-  void flashYellowColorback() { setLights(BACK, YELLOW, true); }
-  void flashYellowColorLeft() { setLights(LEFT, YELLOW, true); }
-  void flashYellowColorRight() { setLights(RIGHT, YELLOW, true); }
-  void brightGreenColor() { setLights(ALL, GREEN, false); }
-  void flashGreenColorFront() { setLights(FRONT, GREEN, true); }
-  void flashGreenColorback() { setLights(BACK, GREEN, true); }
-  void flashGreenColorLeft() { setLights(LEFT, GREEN, true); }
-  void flashGreenColorRight() { setLights(RIGHT, GREEN, true); }
+  void steady(uint32_t color) { setLights(ALL, color, false); }
+  void flash(uint32_t color, unsigned char lights = ALL) { setLights(lights, color, true); }
 
 private:
   unsigned char delay_flag = 0;

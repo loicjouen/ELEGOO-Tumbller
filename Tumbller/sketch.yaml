@@ -1,0 +1,2 @@
+# The board is a Nano: at most 30720 bytes. A larger program blocks it.
+default_fqbn: arduino:avr:nano:cpu=atmega328

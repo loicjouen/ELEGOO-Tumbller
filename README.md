@@ -39,7 +39,7 @@ Les réglages PID sont inchangés.
 ## Modes
 
 Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Distance constante » remplace le suivi inversé. « Exploration » remplace l'évitement d'obstacles.
-Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `Ultrasonic.h`, ceux de l'exploration sont dans `Explore.h`.
+Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `KeepDistance.h`, ceux de l'exploration sont dans `Explore.h` et ceux du gardien dans `Guard.h`.
 
 > En exploration, le robot ne voit ni le bord d'une table, ni un escalier, ni ce qui est derrière lui. Utilisez-le au sol.
 > Il peut encore tomber, par exemple si une roue accroche un obstacle : restez à proximité. Le dernier essai (21 minutes) s'est terminé sans chute. Pendant la mise au point de cette version, le robot est tombé deux fois ; la cause de l'une de ces chutes reste inconnue.

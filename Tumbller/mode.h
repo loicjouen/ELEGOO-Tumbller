@@ -1,8 +1,8 @@
+// These numbers are sent by the console.
 enum FUNCTION_MODE
 {
-  IDLE,
-  IRREMOTE,
-  EXPLORE,
+  IDLE = 0,
+  EXPLORE = 2,
   BLUETOOTH,
   KEEP_DISTANCE,
   GUARD,
