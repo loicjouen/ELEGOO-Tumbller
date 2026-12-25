@@ -42,15 +42,24 @@ Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Dist
 Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `KeepDistance.h`, ceux de l'exploration sont dans `Explore.h` et ceux du gardien dans `Guard.h`.
 
 > En exploration, le robot ne voit ni le bord d'une table, ni un escalier, ni ce qui est derrière lui. Utilisez-le au sol.
-> Il peut encore tomber, par exemple si une roue accroche un obstacle : restez à proximité. Le dernier essai (21 minutes) s'est terminé sans chute. Pendant la mise au point de cette version, le robot est tombé deux fois ; la cause de l'une de ces chutes reste inconnue.
+> Il peut encore tomber, par exemple si une roue accroche un obstacle : restez à proximité. Un essai de 21 minutes s'est terminé sans chute. Pendant la mise au point, le robot est tombé deux fois ; la cause de l'une de ces chutes reste inconnue.
+> Le code a été nettoyé depuis cet essai, sans changer les réglages. Exploration et gardien ont été réessayés brièvement ; la distance constante n'a pas encore été réessayée en entier.
 
 | Appuis sur le bouton | Touche Bluetooth | Mode |
 |---|---|---|
 | 1 | `2` | Exploration : se promène, contourne les obstacles en roulant et préfère les endroits peu visités |
 | 2 | `0` | Distance constante : reste à environ 20 cm de la main et se tourne vers elle |
-| 3 | `3` | Gardien : reste sur place, apprend ce qui l'entoure et donne l'alerte en rouge si quelque chose approche (pas encore essayé sur le robot) |
+| 3 | `3` | Gardien : reste sur place, apprend ce qui l'entoure et donne l'alerte en rouge si quelque chose approche |
 | 4 | `s` | Équilibre sur place |
 | – | `f` `b` `l` `i` | Avancer, reculer, gauche, droite |
+
+### Mode gardien
+
+1. **Avant bleu clignotant** : il apprend ce qui l'entoure. Restez hors de sa vue pendant 7 s.
+2. **Bleu fixe** : il surveille devant lui jusqu'à environ 1,25 m, et à environ 30 cm à l'avant gauche et droit.
+3. **Rouge clignotant** : quelque chose approche. Il se tourne vers l'intrus si les infrarouges le voient, puis reprend sa direction et réapprend.
+
+Il ne voit ni derrière lui ni sur les côtés, et ne remplace pas une alarme.
 
 ### Capteurs utilisés par l'exploration
 
