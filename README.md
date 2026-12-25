@@ -4,7 +4,7 @@ ELEGOO TumbllerV1.1 Self-Balancing Car Tutorial
 Fork de [elegooofficial/ELEGOO-TumbllerV1.1-Self-Balancing-Car-Tutorial](https://github.com/elegooofficial/ELEGOO-TumbllerV1.1-Self-Balancing-Car-Tutorial).
 Le dossier `Tumbller/` contient le programme ELEGOO du 2024-03-01, avec les corrections ci-dessous.
 
-> Programme testé sur un Tumbller V1.1 (Arduino Uno).
+> Programme testé sur un Tumbller V1.1 (carte de type Arduino Nano, ATmega328P).
 > Pour le premier essai, tenez le robot et soyez prêt à couper l'alimentation.
 
 ## Corrections
@@ -70,7 +70,7 @@ Le robot envoie son état 10 fois par seconde à 9600 bauds, par l'USB et par le
 ## Installation
 
 1. Ouvrir `Tumbller/Tumbller.ino` dans l'IDE Arduino. Les bibliothèques sont incluses.
-2. Choisir la carte **Arduino Uno** et le bon port.
+2. Choisir la carte **Arduino Nano**, processeur **ATmega328P**, et le bon port. Ne pas choisir « Arduino Uno », même si le téléversement fonctionne.
 3. Débrancher le module Bluetooth si le téléversement échoue : il partage le port série.
-4. Vérifier la taille : le programme doit rester **sous 30 720 octets**, même si l'IDE en annonce 32 256. Sur au moins une carte Tumbller, un programme plus grand empêche le démarrage et tout nouveau téléversement par l'USB ; il faut alors un programmateur ISP. Avec `arduino-cli`, l'option `--build-property upload.maximum_size=30720` fait respecter cette limite.
+4. Le programme doit rester **sous 30 720 octets**, la limite du Nano. Compilé pour un Uno, il peut dépasser cette taille : la carte ne démarre alors plus et refuse les téléversements par l'USB. Il faut un programmateur ISP pour la réparer, avec la carte sortie de son support.
 5. Téléverser, puis laisser le robot immobile une seconde à l'allumage.
