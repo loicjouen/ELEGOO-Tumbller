@@ -226,34 +226,18 @@ void keyEventHandle()
       }
       break;
     case '6':
-      rgb.brightness = 50;
-      rgb.setBrightness(rgb.brightness);
-      rgb.show();
+      rgb.changeBrightness(50);
       break;
     case '7':
       rgb.brightRedColor();
-      rgb.brightness -= 25;
-      if (rgb.brightness <= 0)
-      {
-        rgb.brightness = 0;
-      }
-      rgb.setBrightness(rgb.brightness);
-      rgb.show();
+      rgb.changeBrightness(rgb.brightness - 25);
       break;
     case '8':
       rgb.brightRedColor();
-      rgb.brightness += 25;
-      if (rgb.brightness >= 255)
-      {
-        rgb.brightness = 255;
-      }
-      rgb.setBrightness(rgb.brightness);
-      rgb.show();
+      rgb.changeBrightness(rgb.brightness + 25);
       break;
     case '9':
-      rgb.brightness = 0;
-      rgb.setBrightness(rgb.brightness);
-      rgb.show();
+      rgb.changeBrightness(0);
       break;
     case '0':
       function_mode = KEEP_DISTANCE;

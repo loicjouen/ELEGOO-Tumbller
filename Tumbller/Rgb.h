@@ -59,6 +59,12 @@ public:
       previous_millis = millis();
     }
   }
+  void __attribute__((noinline)) changeBrightness(int value)
+  {
+    brightness = constrain(value, 0, 255);
+    setBrightness(brightness);
+    show();
+  }
   void lightOff() { setLights(ALL, 0, false); }
   void brightRedColor() { setLights(ALL, RED, false); }
   void flashRedColor() { setLights(ALL, RED, true); }

@@ -6,10 +6,11 @@
 // It only turns on the spot. It sees ahead with the ultrasonic sensor, and
 // about 30 cm to the front left and right with the infrared ones.
 
-const float GUARD_RANGE = 200;               // cm, echoes further away are not reliable
+const float GUARD_RANGE = 150;               // cm, echoes further away come and go: false alarms
 const float GUARD_MARGIN = 15;               // cm closer than usual...
 const float GUARD_MARGIN_RATIO = 0.15;       // ...and at least this part of the distance
 const unsigned char GUARD_CONFIRM = 4;       // measurements (50 ms each) in a row
+const unsigned char GUARD_GONE = 40;         // measurements in a row: what was learnt has left, learn again
 const float GUARD_IR_MARGIN = 1.5;           // infrared level above the usual one
 const float GUARD_DRIFT_UP = 0.005;          // cm per measurement: follow slow changes
 const float GUARD_DRIFT_DOWN = 0.02;
@@ -40,6 +41,7 @@ float guard_left = 0, guard_right = 0; // usual infrared levels
 float guard_last_distance = 0, guard_older_distance = 0;
 float guard_home = 0;              // watched direction (raw heading)
 unsigned char guard_count = 0;
+unsigned char guard_gone = 0;
 unsigned int guard_alarms = 0;     // since the mode was started
 
 void guardEnter(GUARD_STATE state)
@@ -47,6 +49,7 @@ void guardEnter(GUARD_STATE state)
   guard_state = state;
   guard_state_time = millis();
   guard_count = 0;
+  guard_gone = 0;
 }
 
 void guardLearn(unsigned long wait)
@@ -87,10 +90,14 @@ void guardMode()
   int home_turn = constrain(away * HOLD_HEADING_GAIN, -GUARD_TURN, GUARD_TURN);
 
   // Something closer than usual? Isolated wrong echoes are ignored.
-  float limit = guard_distance - max(GUARD_MARGIN, guard_distance * GUARD_MARGIN_RATIO);
+  float margin = max(GUARD_MARGIN, guard_distance * GUARD_MARGIN_RATIO);
   if (updated)
   {
-    guard_count = distance < limit ? min(guard_count + 1, GUARD_CONFIRM) : 0;
+    guard_count = distance < guard_distance - margin ? min(guard_count + 1, GUARD_CONFIRM) : 0;
+    // Somebody was in front while learning: without this the car would stay blind.
+    bool gone = distance > guard_distance + margin ||
+                left_level < guard_left - GUARD_IR_MARGIN || right_level < guard_right - GUARD_IR_MARGIN;
+    guard_gone = gone ? guard_gone + 1 : 0;
   }
   bool seen = guard_count >= GUARD_CONFIRM ||
               left_level > guard_left + GUARD_IR_MARGIN || right_level > guard_right + GUARD_IR_MARGIN;
@@ -129,6 +136,10 @@ void guardMode()
     if (abs(away) > GUARD_MOVED_ANGLE)
     {
       guardLearn(GUARD_LEAVE_TIME);
+    }
+    else if (guard_gone >= GUARD_GONE)
+    {
+      guardLearn(0);
     }
     else if (seen)
     {
