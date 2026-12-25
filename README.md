@@ -30,6 +30,9 @@ Le dossier `Tumbller/` contient le programme ELEGOO du 2024-03-01, avec les corr
 - **Chien de garde** : la carte redémarre si la boucle d'équilibre s'arrête plus de 250 ms.
 
 - **Poussée contre un obstacle** : la régulation de vitesse ne peut plus demander qu'environ 8° d'inclinaison, et l'équilibre passe avant la rotation quand les moteurs sont presque au maximum.
+- **Commandes Bluetooth** : le robot arrête d'avancer ou de tourner 3 s après le dernier caractère reçu, par exemple si la liaison est coupée. Ce délai n'a pas encore été vérifié avec l'application du téléphone.
+- **Cap à l'arrêt** : en équilibre sur place, le robot garde sa direction. Si on le tourne à la main, il garde la nouvelle.
+- **Mémoire de chute** : après un arrêt de sécurité, il renvoie ses 3 dernières secondes et la raison de l'arrêt sur la console.
 
 Les réglages PID sont inchangés.
 
@@ -39,7 +42,7 @@ Les modes « Suivi » et « Lumières » d'ELEGOO ont été retirés, et « Dist
 Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_...` de `Ultrasonic.h`, ceux de l'exploration sont dans `Explore.h`.
 
 > En exploration, le robot ne voit ni le bord d'une table, ni un escalier, ni ce qui est derrière lui. Utilisez-le au sol.
-> Il peut encore tomber si une roue accroche un obstacle pendant qu'il tourne : restez à proximité. Les deux derniers essais (6 et 8 minutes) se sont terminés sans chute.
+> Il peut encore tomber, par exemple si une roue accroche un obstacle : restez à proximité. Le dernier essai (21 minutes) s'est terminé sans chute. Pendant la mise au point de cette version, le robot est tombé deux fois ; la cause de l'une de ces chutes reste inconnue.
 
 | Appuis sur le bouton | Touche Bluetooth | Mode |
 |---|---|---|
@@ -55,7 +58,9 @@ Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_..
 - **Gyroscope** : lignes droites, angle des pivots et pivot bloqué.
 - **Encodeurs** : robot coincé, et carte de 16 x 16 cases des endroits visités.
 - **Batterie** : vitesse réduite sous 7,4 V.
-- **Angle et vitesse des roues** : choc ou appui contre un obstacle que les autres capteurs ne voient pas. Le robot recule alors avant de tourner.
+- **Angle et vitesse des roues** : choc ou appui contre un obstacle que les autres capteurs ne voient pas. Le robot recule alors lentement et s'arrête avant de tourner.
+
+Si l'ultrason et les infrarouges ne voient rien, il insiste jusqu'à 1,2 s avant de reculer, pour pouvoir monter sur un tapis. Un tapis épais peut rester infranchissable.
 
 ## Console de diagnostic
 
