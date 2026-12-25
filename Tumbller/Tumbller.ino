@@ -6,6 +6,9 @@
 #include "Rgb.h"
 #include "Ultrasonic.h"
 #include "Explore.h"
+
+const float HOLD_HEADING_GAIN = 2;       // turn speed per degree
+#include "Guard.h"
 #include "voltage.h"
 #include "Telemetry.h"
 #include "EnableInterrupt.h"
@@ -34,6 +37,9 @@ void functionMode()
   case KEEP_DISTANCE:
     keepDistanceMode();
     break;
+  case GUARD:
+    guardMode();
+    break;
   default:
     break;
   }
@@ -41,7 +47,6 @@ void functionMode()
 
 // Standing still, the car used to turn slowly by itself. Keep the heading, but
 // follow when somebody turns the car by hand.
-const float HOLD_HEADING_GAIN = 2;       // turn speed per degree
 const int HOLD_HEADING_TURN = 15;
 const float HOLD_HEADING_RANGE = 15;     // degrees: turned by hand, take the new heading
 const unsigned long HOLD_HEADING_SETTLE = 700; // ms, let the previous movement end
@@ -93,7 +98,7 @@ void setMotionState()
     setting_turn_speed = 0;
   }
 
-  if ((function_mode == KEEP_DISTANCE || function_mode == EXPLORE) && motion_mode != STOP && motion_mode != START)
+  if ((function_mode == KEEP_DISTANCE || function_mode == EXPLORE || function_mode == GUARD) && motion_mode != STOP && motion_mode != START)
   {
     setting_car_speed = auto_speed;
     setting_turn_speed = auto_turn;
@@ -254,6 +259,10 @@ void keyEventHandle()
     case '0':
       function_mode = KEEP_DISTANCE;
       keepDistanceStart();
+      break;
+    case '3':
+      function_mode = GUARD;
+      guardStart();
       break;
     case '*':
       break;

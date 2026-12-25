@@ -13,7 +13,7 @@ void keyValue()
 
     key_mode++;
 
-    if (key_mode >= 3)
+    if (key_mode >= 4)
     {
       key_mode = 0;
     }
@@ -36,6 +36,9 @@ bool getKeyValue()
       break;
     case 2:
       key_value = '0';
+      break;
+    case 3:
+      key_value = '3';
       break;
     default:
       break;
@@ -84,7 +87,7 @@ bool getBluetoothData()
         function_mode = IDLE;
       }
       if (key_value == 'f' || key_value == 'b' || key_value == 'l' || key_value == 'i' || key_value == 's' ||
-          key_value == '0' || key_value == '2' || key_value == '4' ||
+          key_value == '0' || key_value == '2' || key_value == '3' || key_value == '4' ||
           key_value == '5' || key_value == '6' || key_value == '7' || key_value == '8' || key_value == '9' ||
           key_value == '*' || key_value == '#')
       {

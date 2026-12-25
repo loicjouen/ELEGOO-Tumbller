@@ -5,6 +5,7 @@ enum FUNCTION_MODE
   EXPLORE,
   BLUETOOTH,
   KEEP_DISTANCE,
+  GUARD,
 } function_mode = IDLE;
 
 // Written by both loop() and the 5 ms control interrupt.

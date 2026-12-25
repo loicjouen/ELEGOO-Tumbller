@@ -14,27 +14,24 @@ public:
     setBrightness(brightness);
     show();
   }
-  //闪烁颜色设置
-  void setColorNew(unsigned char r0, unsigned char g0, unsigned char b0,
-                   unsigned char r1, unsigned char g1, unsigned char b1,
-                   unsigned char r2, unsigned char g2, unsigned char b2,
-                   unsigned char r3, unsigned char g3, unsigned char b3)
+  enum LIGHTS // one bit per LED
   {
-    led_rgb_new[0] = Color(r0, g0, b0);
-    led_rgb_new[1] = Color(r1, g1, b1);
-    led_rgb_new[2] = Color(r2, g2, b2);
-    led_rgb_new[3] = Color(r3, g3, b3);
-  }
-  //闪烁颜色设置
-  void setColorOld(unsigned char r0, unsigned char g0, unsigned char b0,
-                   unsigned char r1, unsigned char g1, unsigned char b1,
-                   unsigned char r2, unsigned char g2, unsigned char b2,
-                   unsigned char r3, unsigned char g3, unsigned char b3)
+    ALL = 0x0F,
+    FRONT = 0x0C,
+    BACK = 0x03,
+    LEFT = 0x06,
+    RIGHT = 0x09,
+  };
+  static const uint32_t RED = 0xFF0000, GREEN = 0x00FF00, BLUE = 0x0000FF, YELLOW = 0xFFFF00;
+
+  // Kept out of line: copied into every caller, the colours took 1.5 KB of flash.
+  void __attribute__((noinline)) setLights(unsigned char lights, uint32_t color, bool flash)
   {
-    led_rgb_old[0] = Color(r0, g0, b0);
-    led_rgb_old[1] = Color(r1, g1, b1);
-    led_rgb_old[2] = Color(r2, g2, b2);
-    led_rgb_old[3] = Color(r3, g3, b3);
+    for (unsigned char i = 0; i < NUMPIXELS; i++)
+    {
+      led_rgb_new[i] = lights & (1 << i) ? color : 0;
+      led_rgb_old[i] = flash ? 0 : led_rgb_new[i];
+    }
   }
   void blink(unsigned long delay_time) //灯光闪烁
   {
@@ -62,96 +59,24 @@ public:
       previous_millis = millis();
     }
   }
-  void lightOff() //关闭灯光
-  {
-    setColorNew(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void brightRedColor() //亮红灯
-  {
-    setColorNew(255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0);
-    setColorOld(255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0);
-  }
-  void flashRedColor() //闪红灯
-  {
-    setColorNew(255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void brightBlueColor() //亮蓝灯
-  {
-    setColorNew(0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255);
-    setColorOld(0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255);
-  }
-  void flashBlueColorFront() //前面闪蓝灯
-  {
-    setColorNew(0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashBlueColorback() //后面闪蓝灯
-  {
-    setColorNew(0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashBlueColorLeft() //左侧闪蓝灯
-  {
-    setColorNew(0, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashBlueColorRight() //右侧闪蓝灯
-  {
-    setColorNew(0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 255);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void brightYellowColor() //亮黄灯
-  {
-    setColorNew(255, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 0);
-    setColorOld(255, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 0);
-  }
-  void flashYellowColorFront() //前面闪黄灯
-  {
-    setColorNew(0, 0, 0, 0, 0, 0, 255, 255, 0, 255, 255, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashYellowColorback() //后面闪黄灯
-  {
-    setColorNew(255, 255, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashYellowColorLeft() //左侧闪黄灯
-  {
-    setColorNew(0, 0, 0, 255, 255, 0, 255, 255, 0, 0, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashYellowColorRight() //右侧闪黄灯
-  {
-    setColorNew(255, 255, 0, 0, 0, 0, 0, 0, 0, 255, 255, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void brightGreenColor() //亮绿灯
-  {
-    setColorNew(0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0);
-    setColorOld(0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0);
-  }
-  void flashGreenColorFront() //前面闪绿灯
-  {
-    setColorNew(0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashGreenColorback() //后面闪绿灯
-  {
-    setColorNew(0, 255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashGreenColorLeft() //左侧闪绿灯
-  {
-    setColorNew(0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
-  void flashGreenColorRight() //右侧闪绿灯
-  {
-    setColorNew(0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0);
-    setColorOld(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-  }
+  void lightOff() { setLights(ALL, 0, false); }
+  void brightRedColor() { setLights(ALL, RED, false); }
+  void flashRedColor() { setLights(ALL, RED, true); }
+  void brightBlueColor() { setLights(ALL, BLUE, false); }
+  void flashBlueColorFront() { setLights(FRONT, BLUE, true); }
+  void flashBlueColorback() { setLights(BACK, BLUE, true); }
+  void flashBlueColorLeft() { setLights(LEFT, BLUE, true); }
+  void flashBlueColorRight() { setLights(RIGHT, BLUE, true); }
+  void brightYellowColor() { setLights(ALL, YELLOW, false); }
+  void flashYellowColorFront() { setLights(FRONT, YELLOW, true); }
+  void flashYellowColorback() { setLights(BACK, YELLOW, true); }
+  void flashYellowColorLeft() { setLights(LEFT, YELLOW, true); }
+  void flashYellowColorRight() { setLights(RIGHT, YELLOW, true); }
+  void brightGreenColor() { setLights(ALL, GREEN, false); }
+  void flashGreenColorFront() { setLights(FRONT, GREEN, true); }
+  void flashGreenColorback() { setLights(BACK, GREEN, true); }
+  void flashGreenColorLeft() { setLights(LEFT, GREEN, true); }
+  void flashGreenColorRight() { setLights(RIGHT, GREEN, true); }
 
 private:
   unsigned char delay_flag = 0;

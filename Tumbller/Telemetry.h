@@ -2,6 +2,8 @@
 // alternate every 100 ms, so that sending never blocks loop():
 // M,time(0.1s),mode,motion,flags,angle*10,speed asked,speed measured,turn asked,heading,full power ticks,longest loop(ms)
 // E,time(0.1s),state,distance,predicted,infrared left*10,right*10,side,pivots,x*10,y*10,battery*100,gyro side
+// G,time(0.1s),state(0 learn,1 watch,2 alarm,3 return),alarms,distance,usual distance,infrared left*10,right*10,usual left*10,right*10,battery*100
+//   instead of E in guard mode
 // F,number,reason,angle*2,speed asked,speed measured,turn asked,heading (low byte),distance,infrared left,right,state
 //   the last 3 s before a safety stop, sent again and again for at least 1 min.
 //   reason: 1 sensor failure, 2 runaway, 3 fallen
@@ -142,9 +144,22 @@ void telemetry()
     return;
   }
   explore_line = !explore_line;
-  Serial.print(explore_line ? 'E' : 'M');
+  bool guard_line = explore_line && function_mode == GUARD;
+  Serial.print(guard_line ? 'G' : explore_line ? 'E' : 'M');
   telemetryField(now / 100);
-  if (explore_line)
+  if (guard_line)
+  {
+    telemetryField(guard_state);
+    telemetryField(guard_alarms);
+    telemetryField(distance_value);
+    telemetryField(guard_distance);
+    telemetryField(left_level * 10);
+    telemetryField(right_level * 10);
+    telemetryField(guard_left * 10);
+    telemetryField(guard_right * 10);
+    telemetryField(battery_voltage * 100);
+  }
+  else if (explore_line)
   {
     telemetryField(explore_state);
     telemetryField(distance_value);
