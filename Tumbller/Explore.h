@@ -77,6 +77,12 @@ float explore_x = 0; // in cells
 float explore_y = 0;
 float explore_odometer = 0;
 
+// 0 to count - 1. The exact time is random enough here, and random() is large.
+unsigned char chance(unsigned char count)
+{
+  return (micros() >> 2) % count;
+}
+
 enum EXPLORE_STATE
 {
   EXPLORE_DRIVE,
@@ -190,7 +196,7 @@ void exploreChooseSide()
   int right = exploreVisits(-50) + exploreVisits(-100);
   if (gyro_side == 0 || left == right)
   {
-    explore_side = random(2) ? 1 : -1;
+    explore_side = chance(2) ? 1 : -1;
   }
   else
   {
@@ -324,7 +330,7 @@ void exploreDrive(bool new_distance, bool left_near, bool right_near)
       explore_goal = exploreHeading();
       if (exploreVisits(explore_side * 50) < exploreVisits(0))
       {
-        explore_goal += explore_side * random(20, 50);
+        explore_goal += explore_side * (int)(20 + chance(30));
       }
     }
     // Before the first turn the sign of the gyro is unknown: just drive.

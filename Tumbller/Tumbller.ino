@@ -190,7 +190,6 @@ void keyEventHandle()
       break;
     case '2':
       function_mode = EXPLORE;
-      randomSeed(micros());
       exploreStart();
       break;
     case '4':

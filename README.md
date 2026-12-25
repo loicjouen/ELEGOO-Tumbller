@@ -48,7 +48,8 @@ Ses réglages (distance, vitesse maximale, douceur) sont les constantes `HOLD_..
 |---|---|---|
 | 1 | `2` | Exploration : se promène, contourne les obstacles en roulant et préfère les endroits peu visités |
 | 2 | `0` | Distance constante : reste à environ 20 cm de la main et se tourne vers elle |
-| 3 | `s` | Équilibre sur place |
+| 3 | `3` | Gardien : reste sur place, apprend ce qui l'entoure et donne l'alerte en rouge si quelque chose approche (pas encore essayé sur le robot) |
+| 4 | `s` | Équilibre sur place |
 | – | `f` `b` `l` `i` | Avancer, reculer, gauche, droite |
 
 ### Capteurs utilisés par l'exploration
@@ -71,4 +72,5 @@ Le robot envoie son état 10 fois par seconde à 9600 bauds, par l'USB et par le
 1. Ouvrir `Tumbller/Tumbller.ino` dans l'IDE Arduino. Les bibliothèques sont incluses.
 2. Choisir la carte **Arduino Uno** et le bon port.
 3. Débrancher le module Bluetooth si le téléversement échoue : il partage le port série.
-4. Téléverser, puis laisser le robot immobile une seconde à l'allumage.
+4. Vérifier la taille : le programme doit rester **sous 30 720 octets**, même si l'IDE en annonce 32 256. Sur au moins une carte Tumbller, un programme plus grand empêche le démarrage et tout nouveau téléversement par l'USB ; il faut alors un programmateur ISP. Avec `arduino-cli`, l'option `--build-property upload.maximum_size=30720` fait respecter cette limite.
+5. Téléverser, puis laisser le robot immobile une seconde à l'allumage.

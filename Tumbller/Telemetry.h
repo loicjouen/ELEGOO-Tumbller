@@ -16,13 +16,12 @@ void telemetryField(long value)
 
 // S,smallest free memory so far (bytes), every 10 s. The stack is measured with a
 // pattern written at start-up: what is still intact has never been used.
-extern char __heap_start;
-extern char *__brkval;
+extern char __heap_start; // there is no heap: end of the variables
 const unsigned char STACK_PATTERN = 0xA5;
 
 unsigned char *stackLimit()
 {
-  return (unsigned char *)(__brkval ? __brkval : &__heap_start) + 16; // margin for the heap
+  return (unsigned char *)&__heap_start;
 }
 
 void paintStack()

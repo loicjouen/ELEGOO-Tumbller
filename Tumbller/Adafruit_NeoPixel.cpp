@@ -60,9 +60,6 @@ Adafruit_NeoPixel::Adafruit_NeoPixel() :
 
 Adafruit_NeoPixel::~Adafruit_NeoPixel()
 {
-	if (pixels) {
-		free(pixels);
-	}
 	if (pin >= 0) {
 		pinMode(pin, INPUT);
 	}
@@ -81,12 +78,12 @@ void Adafruit_NeoPixel::begin(void)
 
 void Adafruit_NeoPixel::updateLength(uint16_t n)
 {
-	if (pixels) {
-		free(pixels); // Free existing data (if any)
-	}
-	// Allocate new data -- note: ALL PIXELS ARE CLEARED
+	// Tumbller: one strip of 4 LEDs. A fixed buffer instead of malloc() saves
+	// about 600 bytes of flash.
+	static uint8_t buffer[16];
 	numBytes = n * ((wOffset == rOffset) ? 3 : 4);
-	if ((pixels = (uint8_t *)malloc(numBytes))) {
+	pixels = buffer;
+	if (numBytes <= sizeof(buffer)) {
 		memset(pixels, 0, numBytes);
 		numLEDs = n;
 	} else {
